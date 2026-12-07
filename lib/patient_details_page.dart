@@ -21,11 +21,8 @@ import 'package:oruma_app/widgets/module_theme.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:printing/printing.dart';
-import 'package:oruma_app/models/patient_transfer.dart';
 import 'package:oruma_app/models/ward.dart';
 import 'package:oruma_app/patient_transfer_form_page.dart';
-import 'package:oruma_app/patient_transfer_review_page.dart';
-import 'package:oruma_app/services/patient_transfer_service.dart';
 import 'package:oruma_app/services/ward_service.dart';
 
 enum _PatientAction { transfer, markDeceased, delete }
@@ -38,7 +35,6 @@ enum _PatientDetailsTab {
   assessments,
   medicines,
   socialSupport,
-  transferHistory,
 }
 
 const _patientCardBackground = AppColors.surface;
@@ -62,11 +58,9 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
   bool _isMutating = false;
   bool _isPdfGenerating = false;
   String? _detailsError;
-  List<PatientTransferRequest> _transferHistory = const [];
-  bool _transferHistoryLoading = false;
-  String? _transferHistoryError;
   List<PatientWardHistoryEntry> _wardHistory = const [];
   bool _wardHistoryLoading = false;
+  bool _wardHistoryFailed = false;
 
   @override
   void initState() {
@@ -74,7 +68,6 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
     _currentPatient = widget.patient;
     _details = PatientDetails(patient: widget.patient);
     _loadDetails();
-    _loadTransferHistory();
     _loadWardHistory();
   }
 
@@ -87,54 +80,33 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
       if (!mounted) return;
       setState(() {
         _wardHistory = history;
+        _wardHistoryFailed = false;
         _wardHistoryLoading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _wardHistoryLoading = false);
-    }
-  }
-
-  Future<void> _loadTransferHistory() async {
-    final patientId = _currentPatient.id;
-    if (patientId == null || patientId.isEmpty) return;
-    if (mounted) {
-      setState(() {
-        _transferHistoryLoading = true;
-        _transferHistoryError = null;
-      });
-    }
-    try {
-      final history = await PatientTransferService.patientHistory(patientId);
-      if (!mounted) return;
-      setState(() {
-        _transferHistory = history;
-        _transferHistoryLoading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _transferHistoryLoading = false;
-        _transferHistoryError = _friendlyError(error);
-      });
+      if (mounted) {
+        setState(() {
+          _wardHistoryLoading = false;
+          _wardHistoryFailed = true;
+        });
+      }
     }
   }
 
   Future<void> _refreshAll() async {
-    await Future.wait([
-      _loadDetails(showLoader: false),
-      _loadTransferHistory(),
-      _loadWardHistory(),
-    ]);
+    await Future.wait([_loadDetails(showLoader: false), _loadWardHistory()]);
   }
 
   Future<void> _transferPatient() async {
-    final changed = await Navigator.push<bool>(
+    final patient = await Navigator.push<Patient>(
       context,
       MaterialPageRoute(
         builder: (context) => PatientTransferFormPage(patient: _currentPatient),
       ),
     );
-    if (changed == true && mounted) await _refreshAll();
+    if (patient == null || !mounted) return;
+    setState(() => _currentPatient = patient);
+    await _refreshAll();
   }
 
   Future<void> _loadDetails({bool showLoader = true}) async {
@@ -447,16 +419,10 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
         ),
       );
     }
-    final transferPending =
-        _currentPatient.transferStatus == 'TRANSFER_PENDING';
-    final canTransfer =
-        auth.canInitiatePatientTransfer &&
-        !_currentPatient.isDead &&
-        !transferPending;
     final canShowMenu =
-        canTransfer ||
-        (!transferPending &&
-            (auth.canDelete || (auth.canEdit && !_currentPatient.isDead)));
+        auth.canDelete ||
+        (!_currentPatient.isDead &&
+            (auth.canEdit || auth.canInitiatePatientTransfer));
     final visibleTabs = _visiblePatientTabs(auth);
 
     return DefaultTabController(
@@ -512,7 +478,6 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
       if (auth.canAccessNHC) _PatientDetailsTab.assessments,
       if (auth.canAccessMedicineSupply) _PatientDetailsTab.medicines,
       if (auth.canAccessSocialSupport) _PatientDetailsTab.socialSupport,
-      if (auth.canViewPatientTransfers) _PatientDetailsTab.transferHistory,
     ];
   }
 
@@ -525,7 +490,6 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
       _PatientDetailsTab.assessments => _buildAssessmentsTab(),
       _PatientDetailsTab.medicines => _buildMedicineSuppliesTab(),
       _PatientDetailsTab.socialSupport => _buildSocialSupportTab(),
-      _PatientDetailsTab.transferHistory => _buildTransferHistoryTab(),
     };
   }
 
@@ -657,7 +621,7 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                   icon: Icon(Icons.picture_as_pdf_outlined, size: iconSize),
                 ),
         ),
-      if (auth.canEdit && _currentPatient.transferStatus != 'TRANSFER_PENDING')
+      if (auth.canEdit)
         Padding(
           padding: EdgeInsets.only(right: actionGap),
           child: IconButton(
@@ -694,9 +658,7 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
               shape: const RoundedRectangleBorder(borderRadius: AppRadius.card),
               onSelected: _handlePatientAction,
               itemBuilder: (context) => [
-                if (auth.canInitiatePatientTransfer &&
-                    !_currentPatient.isDead &&
-                    _currentPatient.transferStatus != 'TRANSFER_PENDING')
+                if (auth.canInitiatePatientTransfer && !_currentPatient.isDead)
                   const PopupMenuItem(
                     value: _PatientAction.transfer,
                     child: AppMenuActionLabel(
@@ -705,9 +667,7 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                       color: AppColors.primary,
                     ),
                   ),
-                if (auth.canEdit &&
-                    !_currentPatient.isDead &&
-                    _currentPatient.transferStatus != 'TRANSFER_PENDING')
+                if (auth.canEdit && !_currentPatient.isDead)
                   const PopupMenuItem(
                     value: _PatientAction.markDeceased,
                     child: AppMenuActionLabel(
@@ -716,8 +676,7 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                       color: AppColors.warning,
                     ),
                   ),
-                if (auth.canDelete &&
-                    _currentPatient.transferStatus != 'TRANSFER_PENDING')
+                if (auth.canDelete)
                   const PopupMenuItem(
                     value: _PatientAction.delete,
                     child: AppMenuActionLabel(
@@ -736,7 +695,7 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
   double _headerActionWidth(AuthService auth, bool canShowMenu) {
     var width = 16.0;
     if (auth.canAccessPatientPdf) width += 52;
-    if (auth.canEdit && _currentPatient.transferStatus != 'TRANSFER_PENDING') {
+    if (auth.canEdit) {
       width += 52;
     }
     if (canShowMenu) width += 48;
@@ -1003,8 +962,6 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
             _PatientDetailsTab.medicines => 'Medicines ($medicineSupplyCount)',
             _PatientDetailsTab.socialSupport =>
               'Social Support ($socialSupportCount)',
-            _PatientDetailsTab.transferHistory =>
-              'Transfers (${_transferHistory.length})',
           };
           return Tab(text: label);
         }).toList(),
@@ -1022,15 +979,11 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
   Widget _buildOverviewTab() {
     final auth = context.watch<AuthService>();
     return RefreshIndicator(
-      onRefresh: () => _loadDetails(showLoader: false),
+      onRefresh: _refreshAll,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: _tabContentPadding,
         children: [
-          if (_currentPatient.transferStatus == 'TRANSFER_PENDING') ...[
-            _transferPendingBanner(),
-            const SizedBox(height: AppSpacing.md),
-          ],
           if (_detailsError != null) ...[
             _buildSyncError(),
             const SizedBox(height: AppSpacing.sm),
@@ -1152,6 +1105,11 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
             children: [
               if (_wardHistoryLoading)
                 const LinearProgressIndicator()
+              else if (_wardHistoryFailed)
+                TextButton(
+                  onPressed: _loadWardHistory,
+                  child: const Text('Could not load ward history. Retry'),
+                )
               else if (_wardHistory.isEmpty)
                 const Text(
                   'No ward changes recorded yet.',
@@ -1165,8 +1123,8 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                     leading: const Icon(Icons.swap_horiz_outlined),
                     title: Text(
                       entry.fromWard == null
-                          ? 'Assigned to ${entry.toWard.name}'
-                          : '${entry.fromWard!.name} → ${entry.toWard.name}',
+                          ? 'Assigned to ${entry.toWard.fullLabel}'
+                          : '${entry.fromWard!.fullLabel} → ${entry.toWard.fullLabel}',
                     ),
                     subtitle: Text(
                       [
@@ -1419,109 +1377,6 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
         itemBuilder: (context, index) {
           return _socialSupportCard(_details.socialSupports[index]);
         },
-      ),
-    );
-  }
-
-  Widget _buildTransferHistoryTab() {
-    if (_transferHistoryLoading && _transferHistory.isEmpty) {
-      return const AppListSkeleton(itemCount: 3);
-    }
-    if (_transferHistoryError != null && _transferHistory.isEmpty) {
-      return _recordsError('Could not load transfer history');
-    }
-    if (_transferHistory.isEmpty) {
-      return _emptyState(
-        icon: Icons.swap_horiz_rounded,
-        title: 'No completed transfers',
-        message:
-            'Accepted transfers in this patient’s care journey will appear here.',
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: _refreshAll,
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: _tabContentPadding,
-        itemCount: _transferHistory.length,
-        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
-        itemBuilder: (context, index) {
-          final transfer = _transferHistory[index];
-          final acceptedAt = transfer.acceptedAt ?? transfer.transferDate;
-          return _sectionCard(
-            icon: Icons.swap_horiz_rounded,
-            title:
-                '${transfer.sourceUnit?.name ?? 'Source unit'} → '
-                '${transfer.destinationUnit?.name ?? 'Destination unit'}',
-            children: _withSpacing([
-              _infoRow(
-                Icons.event_outlined,
-                'Accepted',
-                DateFormat('dd MMM yyyy, hh:mm a').format(acceptedAt),
-              ),
-              _infoRow(Icons.notes_outlined, 'Reason', transfer.reason),
-              _infoRow(
-                Icons.person_outline,
-                'Accepted by',
-                _value(transfer.acceptedByName),
-              ),
-              _infoRow(
-                Icons.badge_outlined,
-                'Requested by',
-                _value(transfer.requestedByName),
-              ),
-            ]),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _transferPendingBanner() {
-    final requestId = _currentPatient.currentTransferRequestId;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: AppRadius.card,
-        onTap: requestId == null
-            ? null
-            : () async {
-                final changed = await Navigator.push<bool>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => PatientTransferReviewPage(
-                      requestId: requestId,
-                      incoming: false,
-                    ),
-                  ),
-                );
-                if (changed == true && mounted) await _refreshAll();
-              },
-        child: Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            color: AppColors.warning.withValues(alpha: 0.09),
-            borderRadius: AppRadius.card,
-            border: Border.all(
-              color: AppColors.warning.withValues(alpha: 0.25),
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.lock_clock_outlined, color: AppColors.warning),
-              const SizedBox(width: AppSpacing.sm),
-              const Expanded(
-                child: Text(
-                  'Transfer pending — this patient is temporarily locked against '
-                  'editing, deletion, new clinical history, and status changes.',
-                ),
-              ),
-              if (requestId != null)
-                const Icon(Icons.chevron_right, color: AppColors.warning),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -2409,11 +2264,28 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
             size: 20,
           ),
           const SizedBox(width: AppSpacing.sm),
-          const Expanded(
-            child: Text(
-              'Extra history could not be refreshed. Patient information is '
-              'still available.',
-              style: TextStyle(fontSize: 12, height: 1.35),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Extra history could not be refreshed. Patient information is '
+                  'still available.',
+                  style: TextStyle(fontSize: 12, height: 1.35),
+                ),
+                if ((_detailsError ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    _detailsError!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           TextButton(

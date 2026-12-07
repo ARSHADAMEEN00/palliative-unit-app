@@ -6,6 +6,7 @@ class EquipmentSupply {
   final String equipmentUniqueId;
   final String equipmentName;
   final String? patientId;
+  final String? patientRegisterId;
   final String? wardId;
   final Ward? ward;
   final String? localBody;
@@ -40,6 +41,7 @@ class EquipmentSupply {
     required this.equipmentUniqueId,
     required this.equipmentName,
     this.patientId,
+    this.patientRegisterId,
     this.wardId,
     this.ward,
     this.localBody,
@@ -76,6 +78,15 @@ class EquipmentSupply {
       equipmentUniqueId: json['equipmentUniqueId']?.toString() ?? '',
       equipmentName: json['equipmentName']?.toString() ?? '',
       patientId: _idFromJson(json['patientId']),
+      patientRegisterId:
+          json['patientRegisterId']?.toString() ??
+          (json['patientId'] is Map
+              ? (json['patientId']['registerId'] ??
+                        json['patientId']['register_id'] ??
+                        json['patientId']['registerNo'] ??
+                        json['patientId']['regNo'])
+                    ?.toString()
+              : null),
       wardId: _idFromJson(json['wardId']),
       ward: json['ward'] is Map
           ? Ward.fromJson(Map<String, dynamic>.from(json['ward']))
@@ -126,6 +137,7 @@ class EquipmentSupply {
       'equipmentUniqueId': equipmentUniqueId,
       'equipmentName': equipmentName,
       'patientId': patientId,
+      'patientRegisterId': patientRegisterId,
       'wardId': wardId,
       'localBody': localBody,
       'patientName': patientName,

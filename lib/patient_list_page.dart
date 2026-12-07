@@ -17,9 +17,6 @@ import 'package:oruma_app/widgets/compact_app_bottom_bar.dart';
 import 'package:oruma_app/widgets/reveal_action_fab.dart';
 import 'package:oruma_app/volunteer_patient_registration_page.dart';
 import 'package:oruma_app/patient_enquiry_list_page.dart';
-import 'package:oruma_app/patient_transfer_requests_page.dart';
-import 'package:oruma_app/services/patient_transfer_service.dart';
-import 'package:oruma_app/transferred_patient_list_page.dart';
 import 'package:oruma_app/models/ward.dart';
 import 'package:oruma_app/services/ward_service.dart';
 import 'package:oruma_app/features/reports/models/report_models.dart';
@@ -55,7 +52,6 @@ class _PatientListPageState extends State<PatientListPage> {
   final TextEditingController _searchController = TextEditingController();
   bool _isSearching = false;
   String _searchQuery = '';
-  int _incomingTransferCount = 0;
 
   @override
   void initState() {
@@ -67,14 +63,6 @@ class _PatientListPageState extends State<PatientListPage> {
     });
     _loadConfig();
     _loadPatients();
-    _loadTransferCount();
-  }
-
-  Future<void> _loadTransferCount() async {
-    try {
-      final count = await PatientTransferService.incomingCount();
-      if (mounted) setState(() => _incomingTransferCount = count);
-    } catch (_) {}
   }
 
   Future<void> _loadConfig() async {
@@ -294,93 +282,6 @@ class _PatientListPageState extends State<PatientListPage> {
                       ),
                     );
                   },
-                ),
-              ),
-            ),
-          if (!_isSearching && auth.canViewPatientTransfers)
-            Padding(
-              padding: EdgeInsets.only(right: actionGap),
-              child: Tooltip(
-                message: 'Patient Transfers',
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Material(
-                      color: AppColors.surface1,
-                      borderRadius: actionSize <= 38
-                          ? AppRadius.sm
-                          : AppRadius.md,
-                      child: SizedBox(
-                        width: actionSize,
-                        height: actionSize,
-                        child: PopupMenuButton<String>(
-                          tooltip: 'Patient transfer menu',
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            Icons.swap_horiz_rounded,
-                            size: actionIconSize,
-                            color: AppColors.text,
-                          ),
-                          onSelected: (value) async {
-                            await Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => value == 'archive'
-                                    ? const TransferredPatientListPage()
-                                    : const PatientTransferRequestsPage(),
-                              ),
-                            );
-                            _loadPatients();
-                            _loadTransferCount();
-                          },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem(
-                              value: 'requests',
-                              child: ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: Icon(Icons.move_to_inbox_outlined),
-                                title: Text('Transfer requests'),
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'archive',
-                              child: ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: Icon(Icons.archive_outlined),
-                                title: Text('Transferred patients'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (_incomingTransferCount > 0)
-                      Positioned(
-                        right: isSmall ? -2 : -3,
-                        top: isSmall ? -3 : -5,
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isSmall ? 4 : 6,
-                            vertical: isSmall ? 1 : 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.danger,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: AppColors.background),
-                          ),
-                          child: Text(
-                            FormatUtils.formatCompactCount(
-                              _incomingTransferCount,
-                            ),
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: isSmall ? 9 : 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
                 ),
               ),
             ),
@@ -1461,7 +1362,7 @@ class _PatientListPageState extends State<PatientListPage> {
               : AppColors.border,
           onTap: canViewDetails
               ? () async {
-                  final result = await Navigator.push(
+                  await Navigator.push(
                     context,
                     MaterialPageRoute(
                       builder: (context) => ModuleTheme(
@@ -1470,7 +1371,7 @@ class _PatientListPageState extends State<PatientListPage> {
                       ),
                     ),
                   );
-                  if (result == true) {
+                  if (mounted) {
                     _loadPatients();
                   }
                 }
@@ -1507,13 +1408,6 @@ class _PatientListPageState extends State<PatientListPage> {
                           const _PatientStatusPill(
                             label: 'Passed away',
                             color: AppColors.danger,
-                          ),
-                        ] else if (patient.transferStatus ==
-                            'TRANSFER_PENDING') ...[
-                          const SizedBox(width: 6),
-                          const _PatientStatusPill(
-                            label: 'Transfer pending',
-                            color: AppColors.warning,
                           ),
                         ] else if (patient.registerId != null &&
                             patient.registerId!.isNotEmpty) ...[
@@ -1681,10 +1575,8 @@ class _PatientListPageState extends State<PatientListPage> {
       ],
     );
 
-    final canEdit =
-        authService.canEdit && patient.transferStatus != 'TRANSFER_PENDING';
-    final canDelete =
-        authService.canDelete && patient.transferStatus != 'TRANSFER_PENDING';
+    final canEdit = authService.canEdit;
+    final canDelete = authService.canDelete;
 
     if (canEdit || canDelete) {
       final actions = <Widget>[];

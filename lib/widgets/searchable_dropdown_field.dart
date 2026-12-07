@@ -17,6 +17,8 @@ class SearchableDropdownField<T> extends FormField<T> {
     this.style,
     this.clearable = false,
     this.clearLabel = 'Clear selection',
+    this.onCreateOption,
+    this.createOptionLabel,
     bool enabled = true,
     super.validator,
     super.onSaved,
@@ -41,6 +43,8 @@ class SearchableDropdownField<T> extends FormField<T> {
   final TextStyle? style;
   final bool clearable;
   final String clearLabel;
+  final Future<T?> Function(String query)? onCreateOption;
+  final String Function(String query)? createOptionLabel;
 
   @override
   FormFieldState<T> createState() => _SearchableDropdownFieldState<T>();
@@ -80,6 +84,8 @@ class _SearchableDropdownFieldState<T> extends FormFieldState<T> {
         emptyText: widget.emptyText,
         clearable: widget.clearable,
         clearLabel: widget.clearLabel,
+        onCreateOption: widget.onCreateOption,
+        createOptionLabel: widget.createOptionLabel,
       ),
     );
     if (!mounted || result == null) return;
@@ -90,14 +96,18 @@ class _SearchableDropdownFieldState<T> extends FormFieldState<T> {
   Widget _buildField() {
     final enabled = widget.enabled && widget.onChanged != null;
     final selected = value;
-    final text = selected == null ? widget.hintText : widget.itemLabel(selected);
+    final displayText = selected != null
+        ? widget.itemLabel(selected)
+        : (widget.hintText ??
+              (widget.decoration.labelText == null ? 'Select' : null));
+    final hasDisplayText = displayText != null && displayText.isNotEmpty;
     final baseStyle = widget.style ?? Theme.of(context).textTheme.bodyMedium;
 
     return InkWell(
       onTap: enabled ? _openPicker : null,
       borderRadius: AppRadius.md,
       child: InputDecorator(
-        isEmpty: selected == null,
+        isEmpty: !hasDisplayText,
         decoration: widget.decoration.copyWith(
           enabled: enabled,
           errorText: errorText,
@@ -107,14 +117,18 @@ class _SearchableDropdownFieldState<T> extends FormFieldState<T> {
             color: enabled ? AppColors.textSecondary : AppColors.textMuted,
           ),
         ),
-        child: Text(
-          text ?? 'Select',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: baseStyle?.copyWith(
-            color: selected == null ? AppColors.textMuted : baseStyle.color,
-          ),
-        ),
+        child: hasDisplayText
+            ? Text(
+                displayText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: baseStyle?.copyWith(
+                  color: selected == null
+                      ? AppColors.textMuted
+                      : baseStyle.color,
+                ),
+              )
+            : const SizedBox.shrink(),
       ),
     );
   }
@@ -137,6 +151,8 @@ class _SearchablePickerSheet<T> extends StatefulWidget {
     required this.emptyText,
     required this.clearable,
     required this.clearLabel,
+    this.onCreateOption,
+    this.createOptionLabel,
   });
 
   final String title;
@@ -148,6 +164,8 @@ class _SearchablePickerSheet<T> extends StatefulWidget {
   final String emptyText;
   final bool clearable;
   final String clearLabel;
+  final Future<T?> Function(String query)? onCreateOption;
+  final String Function(String query)? createOptionLabel;
 
   @override
   State<_SearchablePickerSheet<T>> createState() =>
@@ -158,11 +176,29 @@ class _SearchablePickerSheetState<T>
     extends State<_SearchablePickerSheet<T>> {
   final _searchController = TextEditingController();
   String _query = '';
+  bool _isCreating = false;
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleCreateOption() async {
+    final onCreate = widget.onCreateOption;
+    if (onCreate == null || _isCreating) return;
+    setState(() => _isCreating = true);
+    try {
+      final created = await onCreate(_query.trim());
+      if (!mounted) return;
+      if (created != null) {
+        Navigator.pop(context, _SearchableSelection<T>(created));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isCreating = false);
+      }
+    }
   }
 
   List<T> get _visibleItems {
@@ -198,22 +234,25 @@ class _SearchablePickerSheetState<T>
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.sm,
-                AppSpacing.sm,
+                AppSpacing.xs,
+                AppSpacing.xs,
+                AppSpacing.xs,
               ),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       widget.title,
-                      style: Theme.of(context).textTheme.titleLarge,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   IconButton(
                     tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close, size: 20),
                   ),
                 ],
               ),
@@ -230,17 +269,27 @@ class _SearchablePickerSheetState<T>
                 autofocus: true,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: 10,
+                  ),
                   hintText: widget.searchHintText,
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 38,
+                  ),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
                           tooltip: 'Clear search',
+                          visualDensity: VisualDensity.compact,
                           onPressed: () {
                             _searchController.clear();
                             setState(() => _query = '');
                           },
-                          icon: const Icon(Icons.close),
+                          icon: const Icon(Icons.close, size: 18),
                         ),
                 ),
                 onChanged: (value) => setState(() => _query = value),
@@ -252,52 +301,127 @@ class _SearchablePickerSheetState<T>
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(AppSpacing.lg),
-                        child: Text(
-                          widget.emptyText,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              widget.emptyText,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            if (widget.onCreateOption != null) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              FilledButton.icon(
+                                onPressed: _isCreating
+                                    ? null
+                                    : _handleCreateOption,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                ),
+                                icon: _isCreating
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(Icons.add, size: 18),
+                                label: Text(
+                                  widget.createOptionLabel?.call(
+                                        _query.trim(),
+                                      ) ??
+                                      (_query.trim().isEmpty
+                                          ? 'Create new'
+                                          : 'Create "${_query.trim()}"'),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     )
-                  : ListView(
+                  : ListView.builder(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.sm,
                         vertical: AppSpacing.xs,
                       ),
-                      children: [
-                        if (widget.clearable && _query.isEmpty)
-                          ListTile(
-                            leading: const Icon(Icons.clear),
-                            title: Text(widget.clearLabel),
-                            onTap: () => Navigator.pop(
-                              context,
-                              const _SearchableSelection(null),
+                      itemCount:
+                          visibleItems.length +
+                          (widget.clearable && _query.isEmpty ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        final showClear = widget.clearable && _query.isEmpty;
+                        if (showClear && index == 0) {
+                          return ListTile(
+                            dense: true,
+                            visualDensity: const VisualDensity(
+                              horizontal: 0,
+                              vertical: -3,
                             ),
-                          ),
-                        for (final item in visibleItems)
-                          ListTile(
-                            leading: Icon(
-                              item == widget.selectedValue
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_unchecked,
-                              color: item == widget.selectedValue
-                                  ? AppColors.primary
-                                  : AppColors.textSecondary,
+                            minVerticalPadding: 0,
+                            minLeadingWidth: 20,
+                            horizontalTitleGap: AppSpacing.sm,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                              vertical: 2,
                             ),
-                            title: Text(widget.itemLabel(item)),
-                            selected: item == widget.selectedValue,
-                            selectedColor: AppColors.primary,
+                            leading: const Icon(Icons.clear, size: 18),
+                            title: Text(
+                              widget.clearLabel,
+                              style: const TextStyle(fontSize: 14),
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: AppRadius.sm,
                             ),
                             onTap: () => Navigator.pop(
                               context,
-                              _SearchableSelection<T>(item),
+                              const _SearchableSelection(null),
                             ),
+                          );
+                        }
+                        final item = visibleItems[showClear ? index - 1 : index];
+                        final isSelected = item == widget.selectedValue;
+                        return ListTile(
+                          dense: true,
+                          visualDensity: const VisualDensity(
+                            horizontal: 0,
+                            vertical: -3,
                           ),
-                      ],
+                          minVerticalPadding: 0,
+                          minLeadingWidth: 20,
+                          horizontalTitleGap: AppSpacing.sm,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 2,
+                          ),
+                          leading: Icon(
+                            isSelected
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            size: 19,
+                            color: isSelected
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                          ),
+                          title: Text(
+                            widget.itemLabel(item),
+                            style: const TextStyle(fontSize: 14),
+                          ),
+                          selected: isSelected,
+                          selectedColor: AppColors.primary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: AppRadius.sm,
+                          ),
+                          onTap: () => Navigator.pop(
+                            context,
+                            _SearchableSelection<T>(item),
+                          ),
+                        );
+                      },
                     ),
             ),
           ],

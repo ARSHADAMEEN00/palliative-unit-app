@@ -127,11 +127,12 @@ class WardService {
   static Future<Patient> transferPatient({
     required String patientId,
     required String toWardId,
-    String? note,
+    required String localBody,
+    required String address,
   }) async {
     final result = await ApiService.post<Map<String, dynamic>>(
       '${ApiConfig.wardsEndpoint}/patients/$patientId/transfer',
-      body: {'toWardId': toWardId, 'note': note?.trim()},
+      body: {'toWardId': toWardId, 'localBody': localBody, 'address': address},
     );
     if (result.isSuccess && result.data != null) {
       AppCache.invalidatePrefix('patients:');

@@ -3127,19 +3127,6 @@ class _ConfigPageState extends State<ConfigPage>
                 ),
               ],
             ),
-            _buildSettingsGroupSection(
-              header: 'PATIENT TRANSFER & SAFETY',
-              items: [
-                _SettingsItem(
-                  title: 'Patient transfer review',
-                  subtitle: 'Approval expiry & required checks',
-                  icon: Icons.swap_horiz_rounded,
-                  trailingText:
-                      '${config.transferSettings.expiryDays} day expiry',
-                  onTap: _openTransferSettingsPage,
-                ),
-              ],
-            ),
           ],
         ],
       ),
@@ -3390,13 +3377,6 @@ class _ConfigPageState extends State<ConfigPage>
           listName: 'plans',
           hintText: 'Add care plan',
         ),
-      ),
-      _SettingsItem(
-        title: 'Patient transfer review',
-        subtitle: 'Approval expiry & required checks',
-        icon: Icons.swap_horiz_rounded,
-        trailingText: '${config.transferSettings.expiryDays} day expiry',
-        onTap: _openTransferSettingsPage,
       ),
     ];
 
@@ -3736,15 +3716,6 @@ class _ConfigPageState extends State<ConfigPage>
           hintText: hintText,
           configState: this,
         ),
-      ),
-    );
-  }
-
-  void _openTransferSettingsPage() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => _TransferSettingsPage(configState: this),
       ),
     );
   }
@@ -4531,101 +4502,6 @@ class _ConfigPageState extends State<ConfigPage>
       _config?.workingTime = '';
     });
     await _saveConfig();
-  }
-
-  // Retained for the compact configuration layout.
-  // ignore: unused_element
-  Widget _buildTransferSettingsSection() {
-    final settings = _config!.transferSettings;
-    const checks = [
-      (key: 'identity_verified', label: 'Identity verified'),
-      (key: 'address_verified', label: 'Address verified'),
-      (key: 'consent_confirmed', label: 'Consent confirmed'),
-      (key: 'records_reviewed', label: 'Records reviewed'),
-    ];
-    final expiryOptions = <int>{
-      3,
-      7,
-      14,
-      30,
-      60,
-      90,
-      settings.expiryDays,
-    }.toList()..sort();
-    return _ConfigSection(
-      title: 'Patient transfer review',
-      icon: Icons.swap_horiz_rounded,
-      badgeText: '${settings.expiryDays} day expiry',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Set when pending requests expire and which checks destination '
-            'administrators must complete before accepting.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          DropdownButtonFormField<int>(
-            initialValue: settings.expiryDays,
-            isExpanded: true,
-            style: const TextStyle(
-              color: _inkColor,
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
-            ),
-            decoration: const InputDecoration(
-              labelText: 'Pending request expiry',
-              prefixIcon: Icon(Icons.timer_outlined),
-            ),
-            items: expiryOptions
-                .map(
-                  (days) => DropdownMenuItem(
-                    value: days,
-                    child: Text(
-                      '$days days',
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              if (value != null) {
-                setState(() => settings.expiryDays = value);
-              }
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Required acceptance checks',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: checks.map((check) {
-              final selected = settings.requiredChecks.contains(check.key);
-              return FilterChip(
-                selected: selected,
-                showCheckmark: true,
-                label: Text(check.label),
-                onSelected: (value) {
-                  setState(() {
-                    if (value) {
-                      settings.requiredChecks.add(check.key);
-                    } else {
-                      settings.requiredChecks.remove(check.key);
-                    }
-                  });
-                },
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
   }
 
   // Retained for the compact configuration layout.
@@ -5628,6 +5504,16 @@ class _ConfigPageState extends State<ConfigPage>
     );
   }
 
+  String _staffLocationCountLabel(StaffUser staff) {
+    final localBodyCount = staff.assignedWards
+        .map((ward) => ward.localBody?.trim())
+        .whereType<String>()
+        .where((lb) => lb.isNotEmpty)
+        .toSet()
+        .length;
+    return '$localBodyCount LB · ${staff.assignedWards.length} W';
+  }
+
   Widget _buildStaffCard(StaffUser staff) {
     final hasWards = staff.assignedWards.isNotEmpty;
     final needsWard = staff.role == 'staff' && !hasWards;
@@ -5727,8 +5613,7 @@ class _ConfigPageState extends State<ConfigPage>
                           )
                         else if (hasWards)
                           _StaffWardStatus(
-                            label:
-                                '${staff.assignedWards.length} ward${staff.assignedWards.length == 1 ? '' : 's'}',
+                            label: _staffLocationCountLabel(staff),
                             color: AppColors.primary,
                           )
                         else
@@ -5916,7 +5801,7 @@ class _ConfigPageState extends State<ConfigPage>
                         ),
                         child: Text(
                           hasWards
-                              ? '${staff.assignedWards.length} assigned'
+                              ? _staffLocationCountLabel(staff)
                               : 'No ward',
                           style: TextStyle(
                             fontSize: 11,
@@ -7053,210 +6938,6 @@ class _MasterListSettingsPageState extends State<_MasterListSettingsPage> {
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TransferSettingsPage extends StatefulWidget {
-  const _TransferSettingsPage({required this.configState});
-
-  final _ConfigPageState configState;
-
-  @override
-  State<_TransferSettingsPage> createState() => _TransferSettingsPageState();
-}
-
-class _TransferSettingsPageState extends State<_TransferSettingsPage> {
-  static const _checks = [
-    (key: 'identity_verified', label: 'Identity verified'),
-    (key: 'address_verified', label: 'Address verified'),
-    (key: 'consent_confirmed', label: 'Consent confirmed'),
-    (key: 'records_reviewed', label: 'Records reviewed'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final config = widget.configState._config;
-    if (config == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Patient Transfer Review')),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
-    final settings = config.transferSettings;
-    final expiryOptions = <int>{
-      3,
-      7,
-      14,
-      30,
-      60,
-      90,
-      settings.expiryDays,
-    }.toList()..sort();
-
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text(
-          'Patient Transfer Review',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: AppColors.background,
-        foregroundColor: AppColors.text,
-        elevation: 0,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: _ConfigPageState._softAccentColor.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _ConfigPageState._primaryColor.withValues(alpha: 0.2),
-              ),
-            ),
-            child: const Row(
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  color: _ConfigPageState._primaryColor,
-                  size: 20,
-                ),
-                SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    'Configure rules and checklists required when patients are transferred between care units.',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: _ConfigPageState._primaryColor,
-                      height: 1.3,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: AppColors.border.withValues(alpha: 0.7),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Pending Request Expiry',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Number of days before an unaccepted transfer request expires.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                DropdownButtonFormField<int>(
-                  initialValue: settings.expiryDays,
-                  isExpanded: true,
-                  style: const TextStyle(
-                    color: _ConfigPageState._inkColor,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w400,
-                  ),
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.timer_outlined, size: 20),
-                    border: OutlineInputBorder(borderRadius: AppRadius.sm),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    isDense: true,
-                  ),
-                  items: expiryOptions
-                      .map(
-                        (days) => DropdownMenuItem(
-                          value: days,
-                          child: Text(
-                            '$days days',
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) async {
-                    if (value != null) {
-                      setState(() => settings.expiryDays = value);
-                      await widget.configState._saveConfig();
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: AppColors.border.withValues(alpha: 0.7),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Required Acceptance Checks',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Destination administrator must complete these checks before accepting a patient.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _checks.map((check) {
-                    final selected = settings.requiredChecks.contains(
-                      check.key,
-                    );
-                    return FilterChip(
-                      selected: selected,
-                      showCheckmark: true,
-                      label: Text(check.label),
-                      onSelected: (value) async {
-                        setState(() {
-                          if (value) {
-                            settings.requiredChecks.add(check.key);
-                          } else {
-                            settings.requiredChecks.remove(check.key);
-                          }
-                        });
-                        await widget.configState._saveConfig();
-                      },
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

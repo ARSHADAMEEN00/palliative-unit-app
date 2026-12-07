@@ -139,15 +139,8 @@ class AuthService with ChangeNotifier {
       _role == 'admin' || _role == 'staff' || _role == 'member';
   bool get canEdit => _role == 'admin' || _role == 'staff' || _role == 'member';
   bool get canDelete => _role == 'admin';
-  bool get canViewPatientTransfers =>
-      _role == 'admin' ||
-      _role == 'staff' ||
-      _role == 'member' ||
-      _role == 'superadmin';
   bool get canInitiatePatientTransfer =>
       _role == 'admin' || _role == 'staff' || _role == 'superadmin';
-  bool get canReviewPatientTransfer =>
-      _role == 'admin' || _role == 'superadmin';
   bool get canCall => !isVolunteer && !isPublicUser;
   bool get canViewContactNumbers => !isVolunteer && !isPublicUser;
   bool get canViewPatientDetails =>

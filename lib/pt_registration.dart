@@ -67,6 +67,8 @@ class _patientrigisterState extends State<patientrigister> {
   Volunteer? _selectedVolunteer;
   String? _selectedWardTitle;
   String? _selectedCurrentWardId;
+  bool _wardPrefixEnabled = true;
+  bool _lsgWardStructureReadOnly = false;
   int _volunteerFieldVersion = 0;
 
   @override
@@ -144,6 +146,8 @@ class _patientrigisterState extends State<patientrigister> {
         plans = config.plans;
         volunteers = loadedVolunteers;
         careWards = loadedCareWards;
+        _wardPrefixEnabled = config.wardPrefixEnabled;
+        _lsgWardStructureReadOnly = config.lsgWardStructureReadOnly;
         _selectedVolunteer = initialVolunteer;
         if (initialVolunteer != null) {
           volunteerNameController.text = initialVolunteer.name;
@@ -455,6 +459,174 @@ class _patientrigisterState extends State<patientrigister> {
     }
   }
 
+  Future<String?> _showCreateWardDialog([String initialQuery = '']) async {
+    final selectedVillage = _selectedVillage?.trim() ?? '';
+    if (selectedVillage.isEmpty) return null;
+
+    final controller = TextEditingController(text: initialQuery.trim());
+    bool isSaving = false;
+    String? errorText;
+
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (dialogContext, setStateBuilder) {
+              Future<void> submit() async {
+                if (isSaving) return;
+                final parsed = parseWardInput(
+                  controller.text,
+                  prefix: _wardPrefixEnabled,
+                );
+                if (parsed.isEmpty) {
+                  setStateBuilder(
+                    () => errorText = 'Enter a ward name or number',
+                  );
+                  return;
+                }
+
+                setStateBuilder(() {
+                  isSaving = true;
+                  errorText = null;
+                });
+
+                try {
+                  final config = await ConfigService.getConfig();
+                  if (config.lsgWardStructureReadOnly) {
+                    throw Exception(
+                      'Wards are read-only for this unit and cannot be created.',
+                    );
+                  }
+
+                  final wardValues = parseWardInput(
+                    controller.text,
+                    prefix: config.wardPrefixEnabled,
+                  );
+                  if (wardValues.isEmpty) {
+                    setStateBuilder(() {
+                      isSaving = false;
+                      errorText = 'Enter a ward name or number';
+                    });
+                    return;
+                  }
+
+                  final primaryWard = wardValues.first;
+                  for (final wardValue in wardValues) {
+                    final key = wardKey(wardValue);
+                    final exists = config.wards.any(
+                      (w) =>
+                          w.village.trim().toLowerCase() ==
+                              selectedVillage.toLowerCase() &&
+                          wardKey(w.number) == key,
+                    );
+                    if (!exists) {
+                      config.wards.add(
+                        WardConfig(number: wardValue, village: selectedVillage),
+                      );
+                    }
+                  }
+                  config.wards.sort(compareWardConfigs);
+                  await ConfigService.updateConfig(config);
+
+                  final refreshedWards = await WardService.getWards(
+                    forceRefresh: true,
+                  );
+                  final targetKey = wardKey(primaryWard);
+                  Ward? createdWard;
+                  for (final ward in refreshedWards) {
+                    if (ward.isActive &&
+                        (ward.localBody?.trim().toLowerCase() ==
+                            selectedVillage.toLowerCase()) &&
+                        wardKey(ward.lsgWardValue ?? ward.name) == targetKey) {
+                      createdWard = ward;
+                      break;
+                    }
+                  }
+
+                  if (!mounted) return;
+                  setState(() {
+                    careWards = refreshedWards;
+                    _wardPrefixEnabled = config.wardPrefixEnabled;
+                    _lsgWardStructureReadOnly = config.lsgWardStructureReadOnly;
+                    if (createdWard != null) {
+                      _selectedCurrentWardId = createdWard.id;
+                      _selectedWardTitle =
+                          createdWard.lsgWardValue ?? createdWard.name;
+                    }
+                  });
+
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext, createdWard?.id);
+                  }
+                } catch (e) {
+                  setStateBuilder(() => isSaving = false);
+                  if (dialogContext.mounted) {
+                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      SnackBar(
+                        content: Text('Failed to create ward: $e'),
+                        backgroundColor: AppColors.danger,
+                      ),
+                    );
+                  }
+                }
+              }
+
+              return AlertDialog(
+                backgroundColor: AppColors.surface,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.dialog,
+                ),
+                title: _DialogTitle(
+                  icon: Icons.apartment,
+                  title: 'Create ward',
+                  subtitle: 'Add a ward under $selectedVillage.',
+                ),
+                content: TextField(
+                  controller: controller,
+                  autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => submit(),
+                  decoration: _buildInputDecoration('Ward', Icons.apartment)
+                      .copyWith(
+                        hintText: _wardPrefixEnabled
+                            ? 'e.g. 1 or 1: Ward Name'
+                            : 'e.g. Ward Name',
+                        errorText: errorText,
+                      ),
+                ),
+                actionsPadding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                ),
+                actions: [
+                  AppSecondaryButton(
+                    label: 'Cancel',
+                    onPressed: isSaving
+                        ? null
+                        : () => Navigator.pop(dialogContext),
+                  ),
+                  AppPrimaryButton(
+                    label: 'Create',
+                    icon: Icons.add,
+                    loading: isSaving,
+                    onPressed: isSaving ? null : submit,
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        controller.dispose();
+      });
+    }
+  }
+
   PreferredSizeWidget _buildRegistrationAppBar(bool isEditing) {
     return AppBar(
       toolbarHeight: 72,
@@ -529,6 +701,11 @@ class _patientrigisterState extends State<patientrigister> {
     final isEditing = widget.patient != null;
     final auth = context.watch<AuthService>();
     final canManageConfig = auth.isAdmin;
+    final canCreateWard =
+        canManageConfig &&
+        !auth.lsgWardStructureReadOnly &&
+        !_lsgWardStructureReadOnly &&
+        _selectedVillage != null;
     final wardRequired = auth.wardRestrictionEnabled;
 
     // Show loading indicator while config is loading
@@ -885,17 +1062,26 @@ class _patientrigisterState extends State<patientrigister> {
                     },
                     dialogTitle: 'Select ward',
                     searchHintText: 'Search ward name or number',
+                    emptyText: _wardsForSelectedLocalBody.isEmpty
+                        ? 'No wards configured for this local body / zone'
+                        : 'No matching wards',
                     hintText: _selectedVillage == null
                         ? 'Select a local body / zone first'
                         : _wardsForSelectedLocalBody.isEmpty
-                        ? 'No wards configured for this local body / zone'
+                        ? (canCreateWard
+                              ? 'No wards configured — tap to create'
+                              : 'No wards configured for this local body / zone')
                         : 'Select ward',
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.normal,
                       color: AppColors.text,
                     ),
-                    onChanged: _wardsForSelectedLocalBody.isEmpty
+                    onCreateOption: canCreateWard ? _showCreateWardDialog : null,
+                    createOptionLabel: (query) =>
+                        query.isEmpty ? 'Create ward' : 'Create "$query"',
+                    onChanged:
+                        (_wardsForSelectedLocalBody.isEmpty && !canCreateWard)
                         ? null
                         : (value) {
                             setState(() {

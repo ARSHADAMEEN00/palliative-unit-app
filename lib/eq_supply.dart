@@ -1207,7 +1207,7 @@ class _EqSupplyState extends State<EqSupply> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                '${_selectedPatient!.name.toUpperCase()}, ${_selectedPatient!.address}',
+                                                '${_selectedPatient!.name.toUpperCase()}${_selectedPatient!.registerId != null && _selectedPatient!.registerId!.trim().isNotEmpty ? ' (Reg: ${_selectedPatient!.registerId!.trim()})' : ''}, ${_selectedPatient!.address}',
                                                 style: const TextStyle(
                                                   color: _equipmentSupplyStrong,
                                                   fontWeight: FontWeight.w500,

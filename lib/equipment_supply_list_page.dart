@@ -12,6 +12,7 @@ import 'package:oruma_app/features/reports/models/report_models.dart';
 import 'package:oruma_app/features/reports/presentation/reports_page.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/services/equipment_supply_service.dart';
+import 'package:oruma_app/services/patient_service.dart';
 import 'package:oruma_app/services/ward_service.dart';
 import 'package:oruma_app/services/feature_permissions.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
@@ -56,6 +57,9 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
   List<Ward> _wards = const [];
   String? _selectedLocalBody;
   String? _selectedWardId;
+  Map<String, String> _patientRegisterIdsById = {};
+  bool _loadingPatientRegisterIds = false;
+  bool _patientRegisterIdsLoaded = false;
 
   @override
   void initState() {
@@ -149,6 +153,7 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
         _activeSupplies = list;
         _errorActive = null;
       });
+      _ensurePatientRegisterIdsLoaded(list);
     } catch (e) {
       if (!mounted || search != _searchQuery.trim()) return;
       setState(() => _errorActive = e.toString());
@@ -182,6 +187,7 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
         _allSupplies = list;
         _errorAll = null;
       });
+      _ensurePatientRegisterIdsLoaded(list);
     } catch (e) {
       if (!mounted || search != _searchQuery.trim()) return;
       setState(() => _errorAll = e.toString());
@@ -653,11 +659,59 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
     );
   }
 
+  String? _resolvePatientRegisterId(EquipmentSupply supply) {
+    final direct = supply.patientRegisterId?.trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    final patientId = supply.patientId?.trim();
+    if (patientId == null || patientId.isEmpty) return null;
+    final resolved = _patientRegisterIdsById[patientId]?.trim();
+    return (resolved != null && resolved.isNotEmpty) ? resolved : null;
+  }
+
+  Future<void> _ensurePatientRegisterIdsLoaded(
+    List<EquipmentSupply> supplies,
+  ) async {
+    if (_patientRegisterIdsLoaded || _loadingPatientRegisterIds) return;
+    final needsLookup = supplies.any(
+      (supply) =>
+          supply.patientId?.trim().isNotEmpty == true &&
+          (supply.patientRegisterId?.trim().isEmpty ?? true),
+    );
+    if (!needsLookup) return;
+
+    _loadingPatientRegisterIds = true;
+    try {
+      final patients = await PatientService.getAllPatients();
+      if (!mounted) return;
+      final map = <String, String>{};
+      for (final patient in patients) {
+        final patientId = patient.id?.trim();
+        final regId = patient.registerId?.trim();
+        if (patientId != null &&
+            patientId.isNotEmpty &&
+            regId != null &&
+            regId.isNotEmpty) {
+          map[patientId] = regId;
+        }
+      }
+      setState(() {
+        _patientRegisterIdsById = map;
+        _patientRegisterIdsLoaded = true;
+      });
+    } catch (_) {
+      // Best-effort fallback when backend response doesn't include registerId.
+    } finally {
+      _loadingPatientRegisterIds = false;
+    }
+  }
+
   bool _matchesSearch(EquipmentSupply supply) {
     if (_searchQuery.isEmpty) return true;
 
     final q = _searchQuery.toLowerCase();
+    final registerId = _resolvePatientRegisterId(supply);
     return (supply.patientName?.toLowerCase().contains(q) ?? false) ||
+        (registerId?.toLowerCase().contains(q) ?? false) ||
         (supply.receiverName?.toLowerCase().contains(q) ?? false) ||
         (supply.careOf?.toLowerCase().contains(q) ?? false) ||
         (supply.patientPlace?.toLowerCase().contains(q) ?? false) ||
@@ -903,11 +957,28 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                         ],
                       ),
                       const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        recipientName,
-                        style: Theme.of(context).textTheme.titleSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              recipientName,
+                              style: Theme.of(context).textTheme.titleSmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (_resolvePatientRegisterId(supply) != null) ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            Text(
+                              'Reg: ${_resolvePatientRegisterId(supply)!}',
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: _equipmentSupplyStrong,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: AppSpacing.xxs),
                       Text(
@@ -923,11 +994,23 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                         const SizedBox(height: AppSpacing.xs),
                         _inlineDetail(Icons.place_outlined, placeLabel),
                       ],
-                      const SizedBox(height: AppSpacing.xs),
-                      _inlineDetail(
-                        Icons.map_outlined,
-                        '${supply.localBody?.trim().isNotEmpty == true ? supply.localBody : 'Unassigned'} • ${supply.ward?.label ?? 'Unassigned'}',
-                      ),
+                      if ([
+                        if (supply.localBody?.trim().isNotEmpty == true)
+                          supply.localBody!.trim(),
+                        if (supply.ward?.label.trim().isNotEmpty == true)
+                          supply.ward!.label.trim(),
+                      ].isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        _inlineDetail(
+                          Icons.map_outlined,
+                          [
+                            if (supply.localBody?.trim().isNotEmpty == true)
+                              supply.localBody!.trim(),
+                            if (supply.ward?.label.trim().isNotEmpty == true)
+                              supply.ward!.label.trim(),
+                          ].join(' • '),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.sm),
                       Row(
                         children: [
@@ -1124,6 +1207,13 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                     'Patient',
                     supply.patientName!.toUpperCase(),
                   ),
+                  if (_resolvePatientRegisterId(supply) != null)
+                    _buildDetailRow(
+                      Icons.badge_outlined,
+                      'Register No',
+                      _resolvePatientRegisterId(supply)!,
+                      valueColor: AppColors.primary,
+                    ),
                   if (auth.canViewContactNumbers)
                     _buildDetailRow(
                       Icons.phone,
@@ -1184,18 +1274,18 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                     ),
                 ],
                 const SizedBox(height: AppSpacing.lg),
-                _buildDetailRow(
-                  Icons.location_city_outlined,
-                  'Local Body',
-                  supply.localBody?.trim().isNotEmpty == true
-                      ? supply.localBody!
-                      : 'Unassigned',
-                ),
-                _buildDetailRow(
-                  Icons.map_outlined,
-                  'Ward',
-                  supply.ward?.label ?? 'Unassigned',
-                ),
+                if (supply.localBody?.trim().isNotEmpty == true)
+                  _buildDetailRow(
+                    Icons.location_city_outlined,
+                    'Local Body',
+                    supply.localBody!.trim(),
+                  ),
+                if (supply.ward?.label.trim().isNotEmpty == true)
+                  _buildDetailRow(
+                    Icons.map_outlined,
+                    'Ward',
+                    supply.ward!.label.trim(),
+                  ),
                 _buildDetailRow(
                   Icons.calendar_today,
                   'Supply Date',
@@ -1267,7 +1357,12 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
     );
   }
 
-  Widget _buildDetailRow(IconData icon, String label, String value) {
+  Widget _buildDetailRow(
+    IconData icon,
+    String label,
+    String value, {
+    Color? valueColor,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
@@ -1294,7 +1389,7 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                 Text(
                   value,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.text,
+                    color: valueColor ?? AppColors.text,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
