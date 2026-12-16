@@ -6,6 +6,7 @@ import 'package:oruma_app/models/patient.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/services/home_visit_service.dart';
 import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_lookup.dart';
 import 'package:oruma_app/services/volunteer_assignment_service.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
 import 'package:oruma_app/widgets/adaptive_app_scaffold.dart';
@@ -34,7 +35,7 @@ class _HomevisitState extends State<Homevisit> {
   bool _isLoading = false;
 
   // Patient selection fields
-  List<Patient> _patients = [];
+  final _lookup = PatientLookup(filter: 'alive', view: 'visit');
   Patient? _selectedPatient;
   bool _isLoadingPatients = true;
   List<String> _selectedVolunteerIds = [];
@@ -70,54 +71,43 @@ class _HomevisitState extends State<Homevisit> {
   Future<void> _loadInitialData() async {
     setState(() => _isLoadingPatients = true);
     try {
-      final patients = await PatientService.getAllPatients(isDead: false);
-      setState(() {
-        _patients = patients;
-        _isLoadingPatients = false;
-
-        // If editing, try to find the matching patient and visit mode
-        if (isEditing) {
-          final visitPatientId = widget.visit?.patientId;
+      final visit = widget.visit;
+      Patient? selected;
+      if (visit != null) {
+        if (visit.patientId?.isNotEmpty == true) {
           try {
-            _selectedPatient = _patients.firstWhere(
-              (p) =>
-                  (visitPatientId != null &&
-                      visitPatientId.isNotEmpty &&
-                      p.id == visitPatientId) ||
-                  p.name.trim().toLowerCase() ==
-                      widget.visit!.patientName.trim().toLowerCase(),
-            );
-          } catch (_) {
-            _selectedPatient = null;
-          }
-          // Set visit mode from existing visit
-          if (widget.visit!.visitMode.isNotEmpty) {
-            _selectedVisitMode = widget.visit!.visitMode;
-          }
+            selected = await PatientService.getPatientById(visit.patientId!);
+          } catch (_) {}
+        }
+        if (selected == null && visit.patientName.trim().isNotEmpty) {
+          final name = visit.patientName.trim().toLowerCase();
+          final page = await PatientService.page(
+            view: 'visit',
+            exactName: true,
+            filter: 'alive',
+            term: name,
+          );
+          selected = page.patients
+              .where((p) => p.name.trim().toLowerCase() == name)
+              .firstOrNull;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedPatient = selected;
+        _isLoadingPatients = false;
+        if (visit != null && visit.visitMode.isNotEmpty) {
+          _selectedVisitMode = visit.visitMode;
         }
       });
 
-      final visitPatientId = widget.visit?.patientId;
-      if (isEditing &&
-          _selectedPatient == null &&
-          visitPatientId != null &&
-          visitPatientId.isNotEmpty) {
-        try {
-          final patient = await PatientService.getPatientById(visitPatientId);
-          if (mounted) {
-            setState(() {
-              _selectedPatient = patient;
-            });
-          }
-        } catch (_) {}
-      }
-
       if (isEditing && widget.visit?.id != null) {
         try {
-          final assigned = await VolunteerAssignmentService.getAssignedVolunteerIds(
-            'home_visit',
-            widget.visit!.id!,
-          );
+          final assigned =
+              await VolunteerAssignmentService.getAssignedVolunteerIds(
+                'home_visit',
+                widget.visit!.id!,
+              );
           if (mounted && assigned.isNotEmpty) {
             setState(() {
               _selectedVolunteerIds = assigned;
@@ -130,6 +120,7 @@ class _HomevisitState extends State<Homevisit> {
         } catch (_) {}
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoadingPatients = false);
       if (mounted) {
         ScaffoldMessenger.of(
@@ -286,7 +277,8 @@ class _HomevisitState extends State<Homevisit> {
                       icon: Icons.person_search_outlined,
                       children: [
                         _buildPatientAutocomplete(),
-                        if (_selectedPatient != null) _buildSelectedPatientCard(),
+                        if (_selectedPatient != null)
+                          _buildSelectedPatientCard(),
                         const SizedBox(height: AppSpacing.md),
                         _buildTextField(
                           controller: addressController,
@@ -442,46 +434,13 @@ class _HomevisitState extends State<Homevisit> {
               : null,
           optionsBuilder: (TextEditingValue textEditingValue) async {
             final query = textEditingValue.text.trim();
-            if (query.isEmpty) {
-              return _patients.take(25);
-            }
             if (_selectedPatient != null &&
                 query.toLowerCase() ==
                     _selectedPatient!.name.trim().toLowerCase()) {
+              _lookup.cancel();
               return const Iterable<Patient>.empty();
             }
-
-            final lowerQuery = query.toLowerCase();
-            final localMatches = _patients.where((patient) {
-              final nameMatch = patient.name.toLowerCase().contains(lowerQuery);
-              final regMatch =
-                  patient.registerId?.toLowerCase().contains(lowerQuery) ??
-                  false;
-              final placeMatch =
-                  patient.place.toLowerCase().contains(lowerQuery);
-              final phoneMatch =
-                  patient.phone.toLowerCase().contains(lowerQuery) ||
-                  (patient.phone2?.toLowerCase().contains(lowerQuery) ?? false);
-              return nameMatch || regMatch || placeMatch || phoneMatch;
-            }).toList();
-
-            try {
-              final serverMatches = await PatientService.searchPatients(
-                query,
-                isDead: false,
-              );
-              final seen = {for (final p in localMatches) p.id};
-              for (final p in serverMatches) {
-                if (!seen.contains(p.id)) {
-                  localMatches.add(p);
-                  seen.add(p.id);
-                }
-              }
-            } catch (_) {
-              // Local matches already populated
-            }
-
-            return localMatches;
+            return _lookup.search(context, textEditingValue);
           },
           displayStringForOption: (Patient patient) => patient.name,
           onSelected: (Patient patient) {
@@ -503,25 +462,26 @@ class _HomevisitState extends State<Homevisit> {
                     return TextFormField(
                       controller: textEditingController,
                       focusNode: focusNode,
-                      decoration: _buildInputDecoration(
-                        'Search Patient',
-                        Icons.person_search_outlined,
-                      ).copyWith(
-                        hintText: 'Search by name, Reg No, phone, or place',
-                        suffixIcon: value.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                tooltip: 'Clear patient',
-                                onPressed: () {
-                                  textEditingController.clear();
-                                  setState(() {
-                                    _selectedPatient = null;
-                                    addressController.clear();
-                                  });
-                                },
-                              )
-                            : null,
-                      ),
+                      decoration:
+                          _buildInputDecoration(
+                            'Search Patient',
+                            Icons.person_search_outlined,
+                          ).copyWith(
+                            hintText: 'Search by name, Reg No, phone, or place',
+                            suffixIcon: value.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 18),
+                                    tooltip: 'Clear patient',
+                                    onPressed: () {
+                                      textEditingController.clear();
+                                      setState(() {
+                                        _selectedPatient = null;
+                                        addressController.clear();
+                                      });
+                                    },
+                                  )
+                                : null,
+                          ),
                       onChanged: (text) {
                         if (_selectedPatient != null &&
                             text.trim().toLowerCase() !=
@@ -531,8 +491,9 @@ class _HomevisitState extends State<Homevisit> {
                           });
                         }
                       },
-                      validator: (_) =>
-                          _selectedPatient == null ? 'Please select a patient' : null,
+                      validator: (_) => _selectedPatient == null
+                          ? 'Please select a patient'
+                          : null,
                       onFieldSubmitted: (String val) {
                         onFieldSubmitted();
                       },
@@ -568,12 +529,13 @@ class _HomevisitState extends State<Homevisit> {
                           border: Border.all(color: AppColors.border),
                           boxShadow: AppShadow.medium,
                         ),
-                        child: ListView.separated(
+                        child: PatientOptionsList(
+                          options: options,
                           padding: AppInsets.xs,
-                          shrinkWrap: true,
-                          itemCount: options.length,
-                          separatorBuilder: (_, _) =>
-                              const Divider(height: 1, color: AppColors.borderSoft),
+                          separatorBuilder: (_, _) => const Divider(
+                            height: 1,
+                            color: AppColors.borderSoft,
+                          ),
                           itemBuilder: (BuildContext context, int index) {
                             final Patient patient = options.elementAt(index);
                             return InkWell(
@@ -619,7 +581,9 @@ class _HomevisitState extends State<Homevisit> {
                                                 ),
                                               ),
                                               if (patient.registerId != null &&
-                                                  patient.registerId!.isNotEmpty)
+                                                  patient
+                                                      .registerId!
+                                                      .isNotEmpty)
                                                 Container(
                                                   padding:
                                                       const EdgeInsets.symmetric(
@@ -627,9 +591,12 @@ class _HomevisitState extends State<Homevisit> {
                                                         vertical: 2,
                                                       ),
                                                   decoration: BoxDecoration(
-                                                    color: AppColors.primaryLight,
+                                                    color:
+                                                        AppColors.primaryLight,
                                                     borderRadius:
-                                                        BorderRadius.circular(999),
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
                                                   ),
                                                   child: Text(
                                                     '#${patient.registerId}',
@@ -637,7 +604,8 @@ class _HomevisitState extends State<Homevisit> {
                                                         .textTheme
                                                         .labelSmall
                                                         ?.copyWith(
-                                                          color: AppColors.primary,
+                                                          color:
+                                                              AppColors.primary,
                                                           fontWeight:
                                                               FontWeight.w700,
                                                         ),
@@ -650,7 +618,9 @@ class _HomevisitState extends State<Homevisit> {
                                             [
                                               if (patient.place.isNotEmpty)
                                                 patient.place,
-                                              if (context.read<AuthService>().canViewContactNumbers &&
+                                              if (context
+                                                      .read<AuthService>()
+                                                      .canViewContactNumbers &&
                                                   patient.phone.isNotEmpty)
                                                 patient.phone,
                                             ].join(' • '),
@@ -658,7 +628,8 @@ class _HomevisitState extends State<Homevisit> {
                                                 .textTheme
                                                 .bodySmall
                                                 ?.copyWith(
-                                                  color: AppColors.textSecondary,
+                                                  color:
+                                                      AppColors.textSecondary,
                                                 ),
                                           ),
                                         ],
@@ -689,9 +660,7 @@ class _HomevisitState extends State<Homevisit> {
       decoration: BoxDecoration(
         color: _homeVisitIconBackground,
         borderRadius: AppRadius.md,
-        border: Border.all(
-          color: _homeVisitPrimary.withValues(alpha: 0.25),
-        ),
+        border: Border.all(color: _homeVisitPrimary.withValues(alpha: 0.25)),
       ),
       child: Row(
         children: [
@@ -702,11 +671,7 @@ class _HomevisitState extends State<Homevisit> {
               color: _homeVisitPrimary.withValues(alpha: 0.15),
               borderRadius: AppRadius.sm,
             ),
-            child: const Icon(
-              Icons.person,
-              color: _homeVisitPrimary,
-              size: 20,
-            ),
+            child: const Icon(Icons.person, color: _homeVisitPrimary, size: 20),
           ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
@@ -738,10 +703,11 @@ class _HomevisitState extends State<Homevisit> {
                         ),
                         child: Text(
                           '#${patient.registerId}',
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: _homeVisitPrimary,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: _homeVisitPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                       ),
                   ],

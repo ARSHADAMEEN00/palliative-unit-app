@@ -71,7 +71,11 @@ class _MedicineSupplyListPageState extends State<MedicineSupplyListPage> {
 
   void _handleSearchChanged() {
     final query = _searchController.text.trim();
+    if (query == _searchQuery) return;
+    _generation++;
+    _searchDebounce?.cancel();
     setState(() => _searchQuery = query);
+    _searchDebounce = Timer(const Duration(milliseconds: 350), _loadData);
   }
 
   Future<void> _loadWards() async {
@@ -97,40 +101,41 @@ class _MedicineSupplyListPageState extends State<MedicineSupplyListPage> {
       )
       .toList();
 
-  Future<void> _loadData({
-    bool showLoading = true,
-    bool forceRefresh = false,
-  }) async {
-    if (showLoading) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
+  int _generation = 0;
+  bool _more = false;
+  bool _adding = false;
 
+  Future<void> _loadData({bool showLoading = true, bool append = false}) async {
+    if (!mounted ||
+        (append && (_adding || _searchDebounce?.isActive == true))) {
+      return;
+    }
+    final request = ++_generation;
+    _searchDebounce?.cancel();
+    setState(() {
+      _loading = !append && showLoading;
+      _adding = append;
+      _error = null;
+    });
     try {
-      final list = await MedicineSupplyService.getAllMedicineSupplies(
-        forceRefresh: forceRefresh,
-        localBody: _selectedLocalBody,
-        wardId: _selectedWardId,
-      );
-      if (!mounted) return;
-      list.sort((a, b) {
-        final aDate = a.updatedAt ?? a.createdAt ?? a.givenAt;
-        final bDate = b.updatedAt ?? b.createdAt ?? b.givenAt;
-        return bDate.compareTo(aDate);
-      });
+      final page =
+          await MedicineSupplyService.page(append ? _supplies.length : 0, {
+            'term': _searchQuery,
+            if (_selectedLocalBody != null) 'localBody': _selectedLocalBody!,
+            if (_selectedWardId != null) 'wardId': _selectedWardId!,
+          });
+      if (!mounted || request != _generation) return;
       setState(() {
-        _supplies = list;
-        _error = null;
+        _supplies = append ? [..._supplies, ...page.items] : page.items;
+        _more = page.hasMore;
       });
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString());
+    } catch (error) {
+      if (mounted && request == _generation) {
+        setState(() => _error = error.toString());
       }
     } finally {
-      if (mounted) {
-        setState(() => _loading = false);
+      if (mounted && request == _generation) {
+        setState(() => _loading = _adding = false);
       }
     }
   }
@@ -140,7 +145,7 @@ class _MedicineSupplyListPageState extends State<MedicineSupplyListPage> {
       context,
       MaterialPageRoute(builder: (context) => const MedicineSupplyPage()),
     ).then((result) {
-      if (result == true) _loadData(forceRefresh: true);
+      if (result == true) _loadData();
     });
   }
 
@@ -219,7 +224,7 @@ class _MedicineSupplyListPageState extends State<MedicineSupplyListPage> {
             visualDensity: VisualDensity.compact,
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),
-            onPressed: () => _loadData(forceRefresh: true),
+            onPressed: () => _loadData(),
           ),
           const SizedBox(width: AppSpacing.xxs),
         ],
@@ -334,10 +339,7 @@ class _MedicineSupplyListPageState extends State<MedicineSupplyListPage> {
                       ? _selectedWardId
                       : '',
                   decoration: _filterDecoration('Ward'),
-                  items: [
-                    '',
-                    ..._filterWards.map((w) => w.id),
-                  ],
+                  items: ['', ..._filterWards.map((w) => w.id)],
                   itemLabel: (id) {
                     if (id.isEmpty) return 'All wards';
                     final match = _filterWards.cast<Ward?>().firstWhere(
@@ -436,13 +438,19 @@ class _MedicineSupplyListPageState extends State<MedicineSupplyListPage> {
     }
 
     return RefreshIndicator(
-      onRefresh: () => _loadData(showLoading: false, forceRefresh: true),
+      onRefresh: () => _loadData(showLoading: false),
       color: _medicineGreen,
       child: ListView.separated(
         padding: const EdgeInsets.all(16),
-        itemCount: filteredList.length,
+        itemCount: filteredList.length + (_more ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
+          if (index == filteredList.length) {
+            return TextButton(
+              onPressed: _adding ? null : () => _loadData(append: true),
+              child: const Text('Load more records'),
+            );
+          }
           final supply = filteredList[index];
           return _buildSupplyCard(supply);
         },

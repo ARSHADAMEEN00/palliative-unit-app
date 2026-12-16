@@ -23,8 +23,14 @@ class Patient {
   final String? volunteerId;
   final String? volunteerName;
   final String? volunteerContact;
+  final String? caseSheetNumber;
   final String? registerId;
   final DateTime? registrationDate; // User-controlled registration date
+  final String? rationCard;
+  final List<String> symptoms;
+  final String? notes;
+  final bool? isHomeCareProvided;
+  final String? homeCareVisit;
   final bool isExcelImported;
   final String registrationSource;
   final bool isDead;
@@ -54,8 +60,14 @@ class Patient {
     this.volunteerId,
     this.volunteerName,
     this.volunteerContact,
+    this.caseSheetNumber,
     this.registerId,
     this.registrationDate,
+    this.rationCard,
+    this.symptoms = const [],
+    this.notes,
+    this.isHomeCareProvided,
+    this.homeCareVisit,
     this.isExcelImported = false,
     this.registrationSource = 'MANUAL',
     this.isDead = false,
@@ -100,10 +112,22 @@ class Patient {
       volunteerId: _getId(json['volunteerId']),
       volunteerName: json['volunteerName']?.toString(),
       volunteerContact: json['volunteerContact']?.toString(),
+      caseSheetNumber: json['caseSheetNumber']?.toString(),
       registerId: json['registerId']?.toString(),
       registrationDate: json['registrationDate'] != null
           ? DateTime.tryParse(json['registrationDate'].toString())
           : null,
+      rationCard: json['rationCard']?.toString(),
+      symptoms: json['symptoms'] is List
+          ? List<String>.from(json['symptoms'])
+          : json['symptoms'] != null
+          ? [json['symptoms'].toString()]
+          : [],
+      notes: json['notes']?.toString(),
+      isHomeCareProvided: json['isHomeCareProvided'] is bool
+          ? json['isHomeCareProvided'] as bool
+          : null,
+      homeCareVisit: json['homeCareVisit']?.toString(),
       isExcelImported: json['isExcelImported'] == true ||
           json['registrationSource']?.toString().toUpperCase() == 'EXCEL',
       registrationSource: json['registrationSource']?.toString() ??
@@ -145,8 +169,14 @@ class Patient {
       'volunteerId': volunteerId,
       'volunteerName': volunteerName,
       'volunteerContact': volunteerContact,
+      'caseSheetNumber': caseSheetNumber,
       'registerId': registerId,
       'registrationDate': registrationDate?.toIso8601String(),
+      'rationCard': rationCard,
+      'symptoms': symptoms,
+      'notes': notes,
+      'isHomeCareProvided': isHomeCareProvided,
+      'homeCareVisit': homeCareVisit,
       'isExcelImported': isExcelImported,
       'registrationSource': registrationSource,
       'isDead': isDead,
@@ -176,8 +206,14 @@ class Patient {
     String? volunteerId,
     String? volunteerName,
     String? volunteerContact,
+    String? caseSheetNumber,
     String? registerId,
     DateTime? registrationDate,
+    String? rationCard,
+    List<String>? symptoms,
+    String? notes,
+    bool? isHomeCareProvided,
+    String? homeCareVisit,
     bool? isExcelImported,
     String? registrationSource,
     bool? isDead,
@@ -204,8 +240,14 @@ class Patient {
       volunteerId: volunteerId ?? this.volunteerId,
       volunteerName: volunteerName ?? this.volunteerName,
       volunteerContact: volunteerContact ?? this.volunteerContact,
+      caseSheetNumber: caseSheetNumber ?? this.caseSheetNumber,
       registerId: registerId ?? this.registerId,
       registrationDate: registrationDate ?? this.registrationDate,
+      rationCard: rationCard ?? this.rationCard,
+      symptoms: symptoms ?? this.symptoms,
+      notes: notes ?? this.notes,
+      isHomeCareProvided: isHomeCareProvided ?? this.isHomeCareProvided,
+      homeCareVisit: homeCareVisit ?? this.homeCareVisit,
       isExcelImported: isExcelImported ?? this.isExcelImported,
       registrationSource: registrationSource ?? this.registrationSource,
       isDead: isDead ?? this.isDead,

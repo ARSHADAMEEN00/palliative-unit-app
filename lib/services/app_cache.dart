@@ -33,6 +33,8 @@ class AppCache {
   AppCache._();
 
   static String? currentUnitId;
+  static final Map<String, Future<dynamic>> _pending = {};
+
   static final Map<String, _CacheEntry<dynamic>> _store = {};
 
   static String _scopedKey(String key) {
@@ -60,9 +62,21 @@ class AppCache {
       purgeExpired();
     }
 
-    final data = await loader();
-    _store[scoped] = _CacheEntry<T>(data: data, ttl: ttl);
-    return data;
+    final active = _pending[scoped];
+    if (active != null) return await active as T;
+
+    final request = Future<T>.sync(loader);
+    _pending[scoped] = request;
+    try {
+      final data = await request;
+      // An invalidation or replacement may have happened during the read.
+      if (identical(_pending[scoped], request)) {
+        _store[scoped] = _CacheEntry<T>(data: data, ttl: ttl);
+      }
+      return data;
+    } finally {
+      if (identical(_pending[scoped], request)) _pending.remove(scoped);
+    }
   }
 
   /// Remove all expired entries to prevent memory bloat.
@@ -72,6 +86,7 @@ class AppCache {
 
   /// Remove a single cache entry by exact key.
   static void invalidate(String key) {
+    _pending.remove(_scopedKey(key));
     _store.remove(_scopedKey(key));
   }
 
@@ -79,11 +94,13 @@ class AppCache {
   /// e.g. `AppCache.invalidatePrefix('medicines:')` clears all medicine keys.
   static void invalidatePrefix(String prefix) {
     final scopedPrefix = _scopedKey(prefix);
+    _pending.removeWhere((key, _) => key.startsWith(scopedPrefix));
     _store.removeWhere((key, _) => key.startsWith(scopedPrefix));
   }
 
   /// Clear the entire cache (called on logout so stale data cannot leak).
   static void clear() {
+    _pending.clear();
     _store.clear();
   }
 

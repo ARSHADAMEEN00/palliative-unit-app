@@ -6,7 +6,7 @@ import 'package:oruma_app/models/medicine.dart';
 import 'package:oruma_app/models/patient.dart';
 import 'package:oruma_app/models/medicine_supply.dart';
 import 'package:oruma_app/services/medicine_service.dart';
-import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_lookup.dart';
 import 'package:oruma_app/services/medicine_supply_service.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/widgets/adaptive_app_scaffold.dart';
@@ -29,10 +29,8 @@ class MedicineSupplyPage extends StatefulWidget {
 class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
   final _formKey = GlobalKey<FormState>();
 
-  List<Patient> _patients = [];
-  List<Medicine> _medicines = [];
+  final _lookup = PatientLookup(filter: 'all');
   final List<_SupplyItemRow> _rows = [];
-  bool _loadingData = true;
   bool _saving = false;
 
   Patient? _selectedPatient;
@@ -49,7 +47,6 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
   void initState() {
     super.initState();
     _addRow(settle: false);
-    _loadData();
   }
 
   @override
@@ -61,28 +58,6 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
     _prescribedByController.dispose();
     _supplyDaysController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadData() async {
-    try {
-      final pResult = await PatientService.getAllPatients();
-      final mResult = await MedicineService.getMedicines();
-
-      if (mounted) {
-        setState(() {
-          _patients = pResult;
-          _medicines = mResult;
-          _loadingData = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _loadingData = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to load data: $e')));
-      }
-    }
   }
 
   void _addRow({bool settle = true}) {
@@ -439,23 +414,6 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loadingData) {
-      return AdaptiveAppScaffold(
-        backgroundColor: const Color(0xFFF5FAF8),
-        appBar: AppBar(
-          backgroundColor: _medicineDarkGreen,
-          foregroundColor: Colors.white,
-          iconTheme: const IconThemeData(color: Colors.white),
-          titleTextStyle: const TextStyle(color: Colors.white, fontSize: 18),
-          title: const Text('New Supply'),
-        ),
-        body: const Center(
-          child: CircularProgressIndicator(color: _medicineGreen),
-        ),
-        contentMaxWidth: 900,
-      );
-    }
-
     return AdaptiveAppScaffold(
       backgroundColor: const Color(0xFFF5FAF8),
       appBar: AppBar(
@@ -625,18 +583,8 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
   Widget _patientField() {
     return Autocomplete<Patient>(
       displayStringForOption: _patientOptionLabel,
-      optionsBuilder: (textEditingValue) {
-        if (textEditingValue.text.isEmpty) {
-          return const Iterable<Patient>.empty();
-        }
-        final query = textEditingValue.text.toLowerCase();
-        return _patients.where(
-          (p) =>
-              p.name.toLowerCase().contains(query) ||
-              (p.registerId?.toLowerCase().contains(query) ?? false) ||
-              p.place.toLowerCase().contains(query),
-        );
-      },
+      optionsBuilder: (value) => _lookup.search(context, value),
+      optionsViewBuilder: patientOptionsView(_patientOptionLabel),
       onSelected: (selection) => setState(() => _selectedPatient = selection),
       fieldViewBuilder: (context, controller, focusNode, onEditingComplete) {
         return TextFormField(
@@ -809,7 +757,7 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
       textEditingController: row.medicineController,
       focusNode: row.medicineFocusNode,
       displayStringForOption: _medicineOptionLabel,
-      optionsBuilder: (value) => _medicineOptions(value.text),
+      optionsBuilder: (value) => _medicineOptions(row, value.text),
       onSelected: (selection) {
         setState(() {
           row.selectedMedicine = selection;
@@ -886,21 +834,33 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
     );
   }
 
-  Iterable<Medicine> _medicineOptions(String value) {
-    final query = value.trim().toLowerCase();
-    if (query.isEmpty) return _medicines.take(10);
-
-    return _medicines
-        .where((medicine) {
-          final haystack = [
-            medicine.name,
-            medicine.code,
-            medicine.barcode,
-            ...medicine.brandNames,
-          ].whereType<String>().join(' ').toLowerCase();
-          return haystack.contains(query);
-        })
-        .take(10);
+  Future<Iterable<Medicine>> _medicineOptions(
+    _SupplyItemRow row,
+    String value,
+  ) async {
+    final request = ++row.searchRequest;
+    final query = value.trim();
+    if (row.selectedMedicine != null &&
+        query == _medicineOptionLabel(row.selectedMedicine!)) {
+      return const [];
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted || !_rows.contains(row) || request != row.searchRequest) {
+      return const [];
+    }
+    try {
+      final page = await MedicineService.page(search: query, supply: true);
+      return page.items.take(10);
+    } catch (_) {
+      if (mounted && request == row.searchRequest) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Medicine search failed. Please try again.'),
+          ),
+        );
+      }
+      return const [];
+    }
   }
 
   Widget _selectedMedicineSummary(_SupplyItemRow row) {
@@ -1241,6 +1201,7 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
 }
 
 class _SupplyItemRow {
+  int searchRequest = 0;
   final TextEditingController medicineController = TextEditingController();
   final Map<String, TextEditingController> batchQtyControllers = {};
   final FocusNode medicineFocusNode = FocusNode();

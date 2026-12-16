@@ -8,7 +8,7 @@ import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/models/equipment_supply.dart';
 import 'package:oruma_app/services/equipment_service.dart';
 import 'package:oruma_app/services/equipment_supply_service.dart';
-import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_lookup.dart';
 import 'package:oruma_app/services/ward_service.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
 import 'package:oruma_app/widgets/adaptive_app_scaffold.dart';
@@ -51,7 +51,7 @@ class _EqSupplyState extends State<EqSupply> {
 
   // Data
   List<Equipment> _availableEquipment = [];
-  List<Patient> _patients = [];
+  final _lookup = PatientLookup(filter: 'alive', view: 'visit');
   late DateTime _selectedSupplyDate;
   bool _loading = true;
   bool _submitting = false;
@@ -141,23 +141,8 @@ class _EqSupplyState extends State<EqSupply> {
 
   Future<void> _loadInitialData() async {
     setState(() => _loading = true);
-    await Future.wait([
-      _fetchAvailableEquipment(),
-      _fetchPatients(),
-      _fetchWards(),
-    ]);
+    await Future.wait([_fetchAvailableEquipment(), _fetchWards()]);
     setState(() => _loading = false);
-  }
-
-  Future<void> _fetchPatients() async {
-    try {
-      final list = await PatientService.getAllPatients(isDead: false);
-      setState(() {
-        _patients = list;
-      });
-    } catch (e) {
-      debugPrint('Error fetching patients: $e');
-    }
   }
 
   Future<void> _fetchWards() async {
@@ -219,9 +204,10 @@ class _EqSupplyState extends State<EqSupply> {
 
   Future<void> _fetchAvailableEquipment() async {
     try {
-      final list = await EquipmentService.getInventoryEquipment();
+      final list = await EquipmentService.options(distribution: true);
+      if (!mounted) return;
       setState(() {
-        _availableEquipment = list;
+        _availableEquipment = [...list];
       });
     } catch (e) {
       if (mounted) {
@@ -237,7 +223,8 @@ class _EqSupplyState extends State<EqSupply> {
   }
 
   Future<void> _submit() async {
-    final showLocationInputs = _selectedPatient == null &&
+    final showLocationInputs =
+        _selectedPatient == null &&
         context.read<AuthService>().wardRestrictionEnabled;
     if (_selectedEquipment.isEmpty ||
         _selectedEquipment.any((equipment) => equipment.isDamaged)) {
@@ -425,8 +412,9 @@ class _EqSupplyState extends State<EqSupply> {
 
   @override
   Widget build(BuildContext context) {
-    final wardRestrictionEnabled =
-        context.watch<AuthService>().wardRestrictionEnabled;
+    final wardRestrictionEnabled = context
+        .watch<AuthService>()
+        .wardRestrictionEnabled;
     final showLocationInputs =
         _selectedPatient == null && wardRestrictionEnabled;
     return ModuleTheme(
@@ -474,41 +462,20 @@ class _EqSupplyState extends State<EqSupply> {
                                       (
                                         TextEditingValue textEditingValue,
                                       ) async {
-                                        if (textEditingValue.text.isEmpty) {
-                                          return _availableEquipment.where(
-                                            (equipment) =>
-                                                !_isEquipmentSelected(
-                                                  equipment,
-                                                ),
-                                          );
-                                        }
-                                        try {
-                                          final searchResults =
-                                              await EquipmentService.getInventoryEquipment(
-                                                search: textEditingValue.text,
-                                              );
-                                          return searchResults.where(
-                                            (equipment) =>
-                                                !_isEquipmentSelected(
-                                                  equipment,
-                                                ),
-                                          );
-                                        } catch (e) {
-                                          return _availableEquipment.where((
-                                            equipment,
-                                          ) {
-                                            final searchText =
-                                                '${equipment.uniqueId} ${equipment.name}'
-                                                    .toLowerCase();
-                                            return !_isEquipmentSelected(
-                                                  equipment,
-                                                ) &&
-                                                searchText.contains(
-                                                  textEditingValue.text
-                                                      .toLowerCase(),
-                                                );
-                                          });
-                                        }
+                                        final term = textEditingValue.text
+                                            .trim()
+                                            .toLowerCase();
+                                        return _availableEquipment.where(
+                                          (item) =>
+                                              !_isEquipmentSelected(item) &&
+                                              (term.isEmpty ||
+                                                  item.name
+                                                      .toLowerCase()
+                                                      .contains(term) ||
+                                                  item.uniqueId
+                                                      .toLowerCase()
+                                                      .contains(term)),
+                                        );
                                       },
                                   displayStringForOption: (Equipment equipment) =>
                                       '${equipment.uniqueId} - ${equipment.name.toUpperCase()}',
@@ -927,35 +894,8 @@ class _EqSupplyState extends State<EqSupply> {
                                                 text: _selectedPatient!.name,
                                               )
                                             : null,
-                                        optionsBuilder:
-                                            (
-                                              TextEditingValue textEditingValue,
-                                            ) async {
-                                              if (textEditingValue
-                                                  .text
-                                                  .isEmpty) {
-                                                return _patients;
-                                              }
-                                              try {
-                                                final searchResults =
-                                                    await PatientService.searchPatients(
-                                                      textEditingValue.text,
-                                                      isDead: false,
-                                                    );
-                                                return searchResults;
-                                              } catch (e) {
-                                                return _patients.where((
-                                                  patient,
-                                                ) {
-                                                  return patient.name
-                                                      .toLowerCase()
-                                                      .contains(
-                                                        textEditingValue.text
-                                                            .toLowerCase(),
-                                                      );
-                                                });
-                                              }
-                                            },
+                                        optionsBuilder: (value) =>
+                                            _lookup.search(context, value),
                                         displayStringForOption:
                                             (Patient patient) =>
                                                 patient.name.toUpperCase(),
@@ -1048,12 +988,8 @@ class _EqSupplyState extends State<EqSupply> {
                                                             maxHeight: 200,
                                                             maxWidth: 400,
                                                           ),
-                                                      child: ListView.builder(
-                                                        padding:
-                                                            EdgeInsets.zero,
-                                                        shrinkWrap: true,
-                                                        itemCount:
-                                                            options.length,
+                                                      child: PatientOptionsList(
+                                                        options: options,
                                                         itemBuilder:
                                                             (
                                                               BuildContext

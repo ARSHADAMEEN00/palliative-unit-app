@@ -76,7 +76,15 @@ class _MedicineListPageState extends State<MedicineListPage> {
     super.dispose();
   }
 
+  int _request = 0;
+  bool _more = false;
+  bool _appending = false;
+  String _lastSearch = '';
+
   void _handleSearch() {
+    if (_lastSearch == _searchController.text.trim()) return;
+    _lastSearch = _searchController.text.trim();
+    _request++;
     _searchDebounce?.cancel();
     _searchDebounce = Timer(
       const Duration(milliseconds: 350),
@@ -85,7 +93,14 @@ class _MedicineListPageState extends State<MedicineListPage> {
     setState(() {});
   }
 
-  Future<void> _loadMedicines({bool showLoader = true}) async {
+  Future<void> _loadMedicines({
+    bool showLoader = true,
+    bool append = false,
+  }) async {
+    if (append && (_appending || _searchDebounce?.isActive == true)) return;
+    _searchDebounce?.cancel();
+    final request = ++_request;
+    setState(() => _appending = append);
     final search = _searchController.text.trim();
     if (showLoader) {
       setState(() {
@@ -95,17 +110,21 @@ class _MedicineListPageState extends State<MedicineListPage> {
     }
 
     try {
-      final medicines = await MedicineService.getMedicines(
-        search: search.isEmpty ? null : search,
+      final page = await MedicineService.page(
+        search: search,
+        offset: append ? _medicines.length : 0,
       );
-      if (!mounted || search != _searchController.text.trim()) return;
+      if (!mounted || request != _request) return;
       setState(() {
-        _medicines = medicines;
+        _medicines = append ? [..._medicines, ...page.items] : page.items;
+        _more = page.hasMore;
+        _appending = false;
         _loading = false;
         _error = null;
       });
     } catch (error) {
-      if (!mounted || search != _searchController.text.trim()) return;
+      if (!mounted || request != _request) return;
+      setState(() => _appending = false);
       setState(() {
         _loading = false;
         _error = _friendlyError(error);
@@ -768,9 +787,17 @@ class _MedicineListPageState extends State<MedicineListPage> {
       color: _medicineGreen,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 100),
-        itemCount: _medicines.length,
+        itemCount: _medicines.length + (_more ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
+          if (index == _medicines.length) {
+            return TextButton(
+              onPressed: _appending
+                  ? null
+                  : () => _loadMedicines(showLoader: false, append: true),
+              child: Text(_appending ? 'Loading…' : 'Load more medicines'),
+            );
+          }
           final medicine = _medicines[index];
           final expiryWarning = _hasExpiryWarning(medicine);
           return InkWell(
@@ -1326,7 +1353,7 @@ class _MedicineFormPageState extends State<MedicineFormPage> {
 
   Future<void> _loadExistingMedicines() async {
     try {
-      final medicines = await MedicineService.getMedicines();
+      final medicines = await MedicineService.selectors();
       if (!mounted) return;
       if (!_editing && _codeController.text.trim().isEmpty) {
         _codeController.text = _nextMedicineCodeFrom(medicines);

@@ -38,6 +38,24 @@ class EquipmentService {
   static const _keyAvailable = 'equipment:available';
   static const _ttl = Duration(minutes: 10);
 
+  static Future<List<Equipment>> options({required bool distribution}) {
+    final view = distribution ? 'distribution' : 'suggestions';
+    return AppCache.get(
+      'equipment:$view',
+      ttl: _ttl,
+      loader: () async {
+        final result = await ApiService.get<List<dynamic>>(
+          '${ApiConfig.equipmentEndpoint}?view=$view',
+        );
+        if (result.data == null) throw Exception(result.error);
+        return result.data!
+            .map((row) => Equipment.fromJson(row))
+            .where((row) => !distribution || row.status != 'supplied')
+            .toList();
+      },
+    );
+  }
+
   /// Get all equipment from the API.
   /// Results without filters are cached; searches with [search] bypass cache.
   static Future<List<Equipment>> getAllEquipment({
@@ -101,6 +119,30 @@ class EquipmentService {
       return _fetchEquipment(status: 'available', search: search);
     }
     return getAllEquipment(status: 'available', search: search);
+  }
+
+  static Future<({List<Equipment> items, bool hasMore})> inventoryPage(
+    String search,
+    int offset,
+  ) async {
+    final uri = Uri.parse(ApiConfig.equipmentEndpoint).replace(
+      queryParameters: {
+        'view': 'inventory',
+        'offset': '$offset',
+        if (search.isNotEmpty) 'search': search,
+      },
+    );
+    final result = await ApiService.get<dynamic>(uri.toString());
+    final data = result.data;
+    if (data == null) throw Exception(result.error);
+    final rows = data is List ? data : data['items'] as List;
+    return (
+      items: rows
+          .map((row) => Equipment.fromJson(row))
+          .where((item) => item.status != 'supplied')
+          .toList(),
+      hasMore: data is Map && data['hasMore'] == true,
+    );
   }
 
   /// Get equipment kept in inventory, including damaged items under repair.

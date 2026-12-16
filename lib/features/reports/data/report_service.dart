@@ -12,10 +12,10 @@ class ReportService {
   }) async {
     if (!export) return _fetchPage(type, filters.toQuery());
 
-    final first = await _fetchPage(
-      type,
-      filters.copyWith(page: 1, limit: 5000).toQuery(),
-    );
+    final first = await _fetchPage(type, {
+      ...filters.copyWith(page: 1, limit: 5000).toQuery(),
+      'download': 'single',
+    });
     if (first.pagination.totalPages <= 1) return first;
 
     final rows = <Map<String, dynamic>>[...first.rows];

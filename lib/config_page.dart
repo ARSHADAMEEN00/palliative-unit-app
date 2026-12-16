@@ -408,6 +408,77 @@ class _ConfigPageState extends State<ConfigPage>
     }
   }
 
+  Future<({String number, String name})?> _showWardRenameDialog({
+    required String title,
+    required String initialNumber,
+    required String initialName,
+    required bool showNumberField,
+    String? helperText,
+  }) async {
+    final numberController = TextEditingController(text: initialNumber);
+    final nameController = TextEditingController(text: initialName);
+    try {
+      return await showDialog<({String number, String name})>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showNumberField) ...[
+                TextField(
+                  controller: numberController,
+                  decoration: const InputDecoration(
+                    labelText: 'Ward number',
+                    prefixIcon: Icon(Icons.tag_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                controller: nameController,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: 'Ward name',
+                  helperText: helperText,
+                  helperMaxLines: 2,
+                  prefixIcon: const Icon(Icons.edit_outlined),
+                ),
+                onSubmitted: (_) {
+                  final number = numberController.text.trim();
+                  final name = nameController.text.trim();
+                  if (!showNumberField || number.isNotEmpty) {
+                    Navigator.pop(dialogContext, (number: number, name: name));
+                  }
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final number = numberController.text.trim();
+                final name = nameController.text.trim();
+                if (!showNumberField || number.isNotEmpty) {
+                  Navigator.pop(dialogContext, (number: number, name: name));
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      numberController.dispose();
+      nameController.dispose();
+    }
+  }
+
   Future<void> _renameLocalBody(String currentName) async {
     final newName = await _showLsgRenameDialog(
       title: 'Rename local body',
@@ -465,23 +536,29 @@ class _ConfigPageState extends State<ConfigPage>
         ? parts.sublist(1).join(':').trim()
         : (_config?.wardPrefixEnabled == false ? raw : '');
     final identity = hasColon ? parts.first.trim() : raw;
-    final newName = await _showLsgRenameDialog(
-      title: 'Rename $identity',
-      fieldLabel: 'Ward name',
-      initialValue: currentName,
-      helperText: _config?.wardPrefixEnabled == false
-          ? 'Update the ward name.'
-          : 'The ward number and existing assignments will not change.',
-      allowEmpty: true,
+    final showNumberField = _config?.wardPrefixEnabled != false;
+    final result = await _showWardRenameDialog(
+      title: 'Edit $identity',
+      initialNumber: identity,
+      initialName: currentName,
+      showNumberField: showNumberField,
+      helperText: showNumberField
+          ? 'Existing ward and patient links will be preserved.'
+          : 'Update the ward name.',
     );
-    if (newName == null || newName.trim() == currentName) return;
+    if (result == null) return;
+    if (result.name == currentName &&
+        (!showNumberField || result.number == identity)) {
+      return;
+    }
 
     setState(() => _isSavingConfig = true);
     try {
       final updated = await ConfigService.renameWard(
         localBody: ward.village,
         wardNumber: ward.number,
-        newName: newName,
+        newNumber: showNumberField ? result.number : null,
+        newName: result.name,
       );
       final syncedWards = await WardService.getWards(forceRefresh: true);
       if (!mounted) return;
@@ -3890,7 +3967,7 @@ class _ConfigPageState extends State<ConfigPage>
                   SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
-                      'View-only mode is enabled by Superadmin. LSGs and wards are managed by Superadmin for this unit. You can view them below.',
+                      'Names-only mode is enabled by Superadmin. Adding or removing LSGs and wards is locked, but you can tap an item to edit it.',
                       style: TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12,
@@ -3933,9 +4010,7 @@ class _ConfigPageState extends State<ConfigPage>
                 return _ConfigChip(
                   label: Text(localBody),
                   icon: Icons.location_city_outlined,
-                  onPressed: namesOnly
-                      ? null
-                      : () => _renameLocalBody(localBody),
+                  onPressed: () => _renameLocalBody(localBody),
                   onDeleted: namesOnly
                       ? null
                       : () => _removeItem('villages', localBody),
@@ -3978,7 +4053,7 @@ class _ConfigPageState extends State<ConfigPage>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Set ward prefix?',
+                        'Show ward numbers',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -3986,7 +4061,7 @@ class _ConfigPageState extends State<ConfigPage>
                         ),
                       ),
                       Text(
-                        'Yes: "Ward 1 : Name" • No: Name only without numbers',
+                        'On: Ward 1 : Name • Off: Name only',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: AppColors.textSecondary,
@@ -3995,30 +4070,11 @@ class _ConfigPageState extends State<ConfigPage>
                     ],
                   ),
                 ),
-                ChoiceChip(
-                  label: const Text('Yes', style: TextStyle(fontSize: 12)),
-                  selected: config.wardPrefixEnabled,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: namesOnly
-                      ? null
-                      : (val) {
-                          if (val && !config.wardPrefixEnabled) {
-                            setState(() => config.wardPrefixEnabled = true);
-                          }
-                        },
-                ),
-                const SizedBox(width: 4),
-                ChoiceChip(
-                  label: const Text('No', style: TextStyle(fontSize: 12)),
-                  selected: !config.wardPrefixEnabled,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: namesOnly
-                      ? null
-                      : (val) {
-                          if (val && config.wardPrefixEnabled) {
-                            setState(() => config.wardPrefixEnabled = false);
-                          }
-                        },
+                Switch.adaptive(
+                  value: config.wardPrefixEnabled,
+                  onChanged: (val) {
+                    setState(() => config.wardPrefixEnabled = val);
+                  },
                 ),
               ],
             ),
@@ -4118,7 +4174,7 @@ class _ConfigPageState extends State<ConfigPage>
                     ),
                   ),
                   icon: Icons.map_outlined,
-                  onPressed: namesOnly ? null : () => _renameWard(ward),
+                  onPressed: () => _renameWard(ward),
                   onDeleted: namesOnly ? null : () => _removeWard(ward),
                 );
               }).toList(),

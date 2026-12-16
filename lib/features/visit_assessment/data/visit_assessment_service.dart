@@ -8,8 +8,10 @@ class VisitAssessmentService {
   static Future<List<VisitAssessment>> getAssessments({
     String? patientId,
     String? homeVisitId,
+    bool latest = false,
   }) async {
     final query = <String, String>{
+      if (latest) 'view': 'latest',
       if (patientId?.isNotEmpty == true) 'patientId': patientId!,
       if (homeVisitId?.isNotEmpty == true) 'homeVisitId': homeVisitId!,
     };

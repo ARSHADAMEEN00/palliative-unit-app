@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:oruma_app/models/patient.dart';
+import 'package:oruma_app/shared/widgets/app_widgets.dart';
 import 'package:oruma_app/patient_transfer_form_page.dart';
 
 void main() {
@@ -48,21 +49,28 @@ void main() {
           MaterialApp(home: PatientTransferFormPage(patient: patient)),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Current local body: North'), findsOneWidget);
-        expect(find.text('Current ward: 1'), findsOneWidget);
+        expect(find.text('CURRENT LOCATION'), findsOneWidget);
+        expect(find.text('North'), findsOneWidget);
+        expect(find.text('1'), findsOneWidget);
         expect(find.text('Old address'), findsOneWidget);
 
-        await tester.tap(find.text('Destination local body'));
+        await tester.ensureVisible(find.text('Destination local body'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select local body'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('South'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Destination ward'));
+        await tester.ensureVisible(find.text('Destination ward'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select ward'));
         await tester.pumpAndSettle();
         expect(find.text('Ward 2'), findsNothing);
         await tester.tap(find.text('Ward 3'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), 'New address');
-        await tester.tap(find.widgetWithText(FilledButton, 'Transfer patient'));
+        await tester.tap(
+          find.widgetWithText(AppPrimaryButton, 'Transfer patient'),
+        );
         await tester.pumpAndSettle();
         expect(saved, {
           'toWardId': 'south',

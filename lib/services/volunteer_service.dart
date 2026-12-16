@@ -10,6 +10,69 @@ class VolunteerService {
   static const _keyAll = 'volunteers:all';
   static const _ttl = Duration(minutes: 10);
 
+  static Future<
+    ({
+      List<Volunteer> items,
+      int approved,
+      int pending,
+      int matchedApproved,
+      int matchedPending,
+    })
+  >
+  directory(int offset, String term, String village, String ward) async {
+    final url = Uri.parse(ApiConfig.v2VolunteersEndpoint).replace(
+      queryParameters: {
+        'view': 'directory',
+        'offset': '$offset',
+        'term': term,
+        if (village != 'All') 'area': village,
+        if (ward != 'All') 'wardNumber': ward,
+      },
+    );
+    final result = await ApiService.get<dynamic>(url.toString());
+    final data = result.data;
+    if (data == null) throw Exception(result.error);
+    if (data is List) {
+      final rows = data.map((row) => Volunteer.fromJson(row)).toList();
+      final matches = rows.where(
+        (row) =>
+            row.matches(term) &&
+            (village == 'All' || row.village == village) &&
+            (ward == 'All' || row.ward == ward),
+      );
+      return (
+        items: rows,
+        approved: rows.where((v) => v.applicationStatus == 'approved').length,
+        pending: rows.where((v) => v.applicationStatus == 'pending').length,
+        matchedApproved: matches
+            .where((v) => v.applicationStatus == 'approved')
+            .length,
+        matchedPending: matches
+            .where((v) => v.applicationStatus == 'pending')
+            .length,
+      );
+    }
+    return (
+      items: (data['items'] as List)
+          .map((row) => Volunteer.fromJson(row))
+          .toList(),
+      approved: data['counts']['approved'] as int? ?? 0,
+      pending: data['counts']['pending'] as int? ?? 0,
+      matchedApproved: data['filtered']['approved'] as int? ?? 0,
+      matchedPending: data['filtered']['pending'] as int? ?? 0,
+    );
+  }
+
+  static Future<int> pendingCount() async {
+    final result = await ApiService.get<dynamic>(
+      '${ApiConfig.v2VolunteersEndpoint}?status=pending&view=count',
+    );
+    final data = result.data;
+    if (data is List) return data.length;
+    if (data is Map) return data['count'] as int;
+    throw Exception(result.error);
+  }
+
   static Future<List<Volunteer>> getVolunteers({
     String? search,
     String? village,

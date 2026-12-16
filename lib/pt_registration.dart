@@ -57,6 +57,12 @@ class _patientrigisterState extends State<patientrigister> {
   final TextEditingController volunteerContactController =
       TextEditingController();
   final TextEditingController wardController = TextEditingController();
+  final TextEditingController caseSheetNumberController = TextEditingController();
+  final TextEditingController rationCardController = TextEditingController();
+  final TextEditingController symptomsController = TextEditingController();
+  final TextEditingController notesController = TextEditingController();
+  final TextEditingController homeCareVisitController = TextEditingController();
+  bool? _isHomeCareProvided;
 
   // Dropdown options (loaded from API)
   List<String> villages = [];
@@ -101,6 +107,12 @@ class _patientrigisterState extends State<patientrigister> {
       _selectedCurrentWardId = widget.patient!.currentWardId;
       _selectedDiseases = List.from(widget.patient!.disease);
       _selectedPlan = widget.patient!.plan;
+      caseSheetNumberController.text = widget.patient!.caseSheetNumber ?? '';
+      rationCardController.text = widget.patient!.rationCard ?? '';
+      symptomsController.text = widget.patient!.symptoms.join(', ');
+      notesController.text = widget.patient!.notes ?? '';
+      homeCareVisitController.text = widget.patient!.homeCareVisit ?? '';
+      _isHomeCareProvided = widget.patient!.isHomeCareProvided;
 
       // Normalize existing registration date to noon if it exists
       if (widget.patient!.registrationDate != null) {
@@ -276,6 +288,11 @@ class _patientrigisterState extends State<patientrigister> {
     volunteerNameController.dispose();
     volunteerContactController.dispose();
     wardController.dispose();
+    caseSheetNumberController.dispose();
+    rationCardController.dispose();
+    symptomsController.dispose();
+    notesController.dispose();
+    homeCareVisitController.dispose();
     super.dispose();
   }
 
@@ -1146,6 +1163,66 @@ class _patientrigisterState extends State<patientrigister> {
                     onChanged: (v) => setState(() => _selectedPlan = v),
                     validator: (val) => val == null ? "Required" : null,
                   ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: caseSheetNumberController,
+                    decoration: _buildInputDecoration(
+                      "Case Sheet Registration Number (Optional)",
+                      Icons.description_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: rationCardController,
+                    decoration: _buildInputDecoration(
+                      "Ration Card (e.g. APL, BPL, AAY)",
+                      Icons.credit_card_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: symptomsController,
+                    decoration: _buildInputDecoration(
+                      "Patient's Symptoms (comma separated)",
+                      Icons.sick_outlined,
+                    ),
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  DropdownButtonFormField<bool>(
+                    decoration: _buildInputDecoration(
+                      "Is home care currently being provided?",
+                      Icons.home_outlined,
+                    ),
+                    initialValue: _isHomeCareProvided,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.normal,
+                      color: AppColors.text,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: true, child: Text("Yes")),
+                      DropdownMenuItem(value: false, child: Text("No")),
+                    ],
+                    onChanged: (v) => setState(() => _isHomeCareProvided = v),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: homeCareVisitController,
+                    decoration: _buildInputDecoration(
+                      "Home Care Visit (e.g. Every 2 weeks, Monthly)",
+                      Icons.event_repeat_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    controller: notesController,
+                    decoration: _buildInputDecoration(
+                      "Notes",
+                      Icons.notes_outlined,
+                    ),
+                    maxLines: 3,
+                  ),
                 ],
               ),
             ],
@@ -1396,6 +1473,24 @@ class _patientrigisterState extends State<patientrigister> {
           volunteerId: _selectedVolunteer?.id,
           disease: _selectedDiseases,
           plan: _selectedPlan!,
+          caseSheetNumber: caseSheetNumberController.text.trim().isEmpty
+              ? null
+              : caseSheetNumberController.text.trim(),
+          rationCard: rationCardController.text.trim().isEmpty
+              ? null
+              : rationCardController.text.trim(),
+          symptoms: symptomsController.text
+              .split(RegExp(r'[,;\n]+'))
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList(),
+          notes: notesController.text.trim().isEmpty
+              ? null
+              : notesController.text.trim(),
+          isHomeCareProvided: _isHomeCareProvided,
+          homeCareVisit: homeCareVisitController.text.trim().isEmpty
+              ? null
+              : homeCareVisitController.text.trim(),
           registerId: widget.patient?.registerId,
           registrationDate: _registrationDate,
         );

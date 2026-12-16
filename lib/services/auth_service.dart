@@ -242,7 +242,7 @@ class AuthService with ChangeNotifier {
       debugPrint('Auth service initialized. Role: $_role');
     }
     if (_token != null) {
-      await fetchUserProfile();
+      await _loadProfile(startup: true);
     }
     notifyListeners();
   }
@@ -295,7 +295,7 @@ class AuthService with ChangeNotifier {
         }
 
         // Fetch user profile after successful login
-        await fetchUserProfile();
+        await _loadProfile(startup: true);
 
         notifyListeners();
         return true;
@@ -559,17 +559,35 @@ class AuthService with ChangeNotifier {
     return normalized.isEmpty ? null : normalized;
   }
 
-  Future<void> fetchUserProfile() async {
-    if (_token == null) return;
+  DateTime? _startupProfileAt;
+
+  Future<void> bootstrapProfile() async {
+    final loaded = _startupProfileAt;
+    _startupProfileAt = null;
+    if (loaded != null &&
+        DateTime.now().difference(loaded) < const Duration(seconds: 10)) {
+      return;
+    }
+    await fetchUserProfile();
+  }
+
+  Future<void> fetchUserProfile() => _loadProfile();
+
+  Future<void> _loadProfile({bool startup = false}) async {
+    _startupProfileAt = null;
+    final session = _token;
+    if (session == null) return;
 
     try {
       final response = await http.get(
         Uri.parse(ApiConfig.meEndpoint),
         headers: headers,
       );
+      if (_token != session) return;
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
+        if (jsonEncode(_user) != jsonEncode(data)) AppCache.clear();
         _user = data;
         _role = _cleanString(data['role']) ?? _role;
         _applyFeaturePermissions(data);
@@ -606,7 +624,12 @@ class AuthService with ChangeNotifier {
           await prefs.setString(_cachedUserKey, jsonEncode(data));
         } catch (_) {}
 
-        await refreshFeaturePermissions(notify: false);
+        if (_token != session) return;
+        if (data['featurePermissions'] is! Map) {
+          await refreshFeaturePermissions(notify: false);
+        }
+        if (_token != session) return;
+        if (startup) _startupProfileAt = DateTime.now();
         _isAccessBlocked = false;
         _accessBlockedMessage = null;
         _accessBlockedSupport = null;
@@ -645,6 +668,7 @@ class AuthService with ChangeNotifier {
       }
     }
 
+    _startupProfileAt = null;
     _token = null;
     _role = null;
     _user = null;

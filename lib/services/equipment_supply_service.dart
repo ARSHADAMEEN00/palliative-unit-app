@@ -13,6 +13,51 @@ class EquipmentSupplyService {
   static const _ttlActive = Duration(minutes: 5);
   static const _ttlAll = Duration(minutes: 10);
 
+  static Future<List<EquipmentSupply>> homeCards() => AppCache.get(
+    'eq_supplies:cards',
+    ttl: _ttlActive,
+    loader: () async {
+      final result = await ApiService.get<List<dynamic>>(
+        '${ApiConfig.equipmentSuppliesEndpoint}/active?view=cards',
+      );
+      if (result.data == null) throw Exception(result.error);
+      return result.data!.map((row) => EquipmentSupply.fromJson(row)).toList();
+    },
+  );
+
+  static Future<({List<EquipmentSupply> items, int? total, bool hasMore})>
+  page({
+    required bool active,
+    bool inventory = false,
+    required int offset,
+    required String search,
+    String? localBody,
+    String? wardId,
+  }) async {
+    final endpoint =
+        ApiConfig.equipmentSuppliesEndpoint + (active ? '/active' : '');
+    final uri = Uri.parse(endpoint).replace(
+      queryParameters: {
+        'view': 'page',
+        'offset': '$offset',
+        if (inventory) 'inventory': 'true',
+        if (search.isNotEmpty && !inventory) 'search': search,
+        if (inventory) 'term': search,
+        if (localBody != null) 'localBody': localBody,
+        if (wardId != null) 'wardId': wardId,
+      },
+    );
+    final result = await ApiService.get<dynamic>(uri.toString());
+    final data = result.data;
+    if (data == null) throw Exception(result.error);
+    final rows = data is List ? data : data['items'] as List;
+    return (
+      items: rows.map((row) => EquipmentSupply.fromJson(row)).toList(),
+      total: data is List ? data.length : data['total'] as int?,
+      hasMore: data is Map && data['hasMore'] == true,
+    );
+  }
+
   /// Get all supplies. Cached when no search query is provided.
   static Future<List<EquipmentSupply>> getAllSupplies({
     String? search,

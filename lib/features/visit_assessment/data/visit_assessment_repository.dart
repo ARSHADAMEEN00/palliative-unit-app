@@ -152,6 +152,7 @@ class VisitAssessmentRepository {
   Future<VisitAssessment?> getRemoteForVisit(String homeVisitId) async {
     final list = await VisitAssessmentService.getAssessments(
       homeVisitId: homeVisitId,
+      latest: true,
     );
     return list.isEmpty ? null : list.first;
   }

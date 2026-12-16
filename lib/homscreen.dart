@@ -191,7 +191,7 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
     _lastBootstrapAt = now;
 
     final auth = context.read<AuthService>();
-    await auth.fetchUserProfile();
+    await (force ? auth.fetchUserProfile() : auth.bootstrapProfile());
     if (!mounted || auth.isAccessBlocked) return;
     if (auth.isPublicUser) {
       await _loadPendingVolunteerStory(refresh: force);
@@ -256,17 +256,8 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
     setState(() => _importantRequestsLoading = true);
     try {
       final counts = await Future.wait<int>([
-        VolunteerService.getVolunteers(forceRefresh: true).then(
-          (volunteers) => volunteers
-              .where(
-                (volunteer) =>
-                    volunteer.applicationStatus.toLowerCase() == 'pending',
-              )
-              .length,
-        ),
-        VolunteerAvailabilityRequestService.getRequests(
-          status: 'pending',
-        ).then((requests) => requests.length),
+        VolunteerService.pendingCount(),
+        VolunteerAvailabilityRequestService.pendingCount(),
       ]);
       if (!mounted) return;
       setState(() {
@@ -414,20 +405,12 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
 
     if (auth.canAccessPatients) {
       futures.add(
-        PatientService.getPatientsList(filter: 'alive')
+        PatientService.homeCounts()
             .then((response) {
               if (!mounted) return;
-              final now = DateTime.now();
-              final startOfMonth = DateTime(now.year, now.month, 1);
               setState(() {
-                _patientCount = response.counts.aliveCount;
-                _newPatientCountThisMonth = response.patients
-                    .where(
-                      (patient) =>
-                          patient.createdAt != null &&
-                          !patient.createdAt!.isBefore(startOfMonth),
-                    )
-                    .length;
+                _patientCount = response.alive;
+                _newPatientCountThisMonth = response.newAlive;
               });
             })
             .catchError((_) {}),
@@ -443,8 +426,11 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
 
     if (auth.canAccessHomeVisits) {
       final visitsFuture = widget.homeVisitsLoader != null
-          ? widget.homeVisitsLoader!()
-          : HomeVisitService.getAllHomeVisits();
+          ? widget.homeVisitsLoader!().then(
+              (rows) =>
+                  HomeVisitService.countDates(rows.map((row) => row.visitDate)),
+            )
+          : HomeVisitService.dateCounts();
       futures.add(
         visitsFuture
             .then((visits) {
@@ -453,13 +439,13 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
               final startOfToday = DateTime(today.year, today.month, today.day);
 
               final Map<DateTime, int> visitCountsByDate = {};
-              for (final visit in visits) {
-                final parsed = DateTime.tryParse(visit.visitDate);
+              for (final visit in visits.entries) {
+                final parsed = DateTime.tryParse(visit.key);
                 if (parsed == null) continue;
                 final local = parsed.toLocal();
                 final dateOnly = DateTime(local.year, local.month, local.day);
                 visitCountsByDate[dateOnly] =
-                    (visitCountsByDate[dateOnly] ?? 0) + 1;
+                    (visitCountsByDate[dateOnly] ?? 0) + visit.value;
               }
 
               final todayCount = visitCountsByDate[startOfToday] ?? 0;
@@ -507,7 +493,7 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
 
   Future<void> _loadActiveSupplies() async {
     try {
-      final supplies = await EquipmentSupplyService.getActiveSupplies();
+      final supplies = await EquipmentSupplyService.homeCards();
       if (!mounted) return;
       setState(() {
         _activeSupplies = supplies;

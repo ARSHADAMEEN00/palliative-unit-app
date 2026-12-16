@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -23,7 +24,11 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
 
-  List<HomeVisit> _allVisits = [];
+  int _total = 0;
+  int _matched = 0;
+  int _generation = 0;
+  Timer? _timer;
+  bool _appending = false;
   List<HomeVisit> _filteredVisits = [];
   bool _isLoading = true;
   String? _error;
@@ -59,37 +64,70 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
 
   @override
   void dispose() {
+    _timer?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
   }
 
-  Future<void> _loadVisits() async {
+  Future<void> _loadVisits({bool append = false}) async {
+    if (append && (_appending || _timer?.isActive == true)) return;
+    _timer?.cancel();
+    final generation = ++_generation;
+    final term = _searchController.text.trim();
+    setState(() {
+      _appending = append;
+      _isLoading = !append;
+      _error = null;
+    });
     try {
-      final visits = await HomeVisitService.getAllHomeVisits();
-      if (!mounted) return;
-      setState(() {
-        _allVisits = visits;
-        _filteredVisits = _buildFilteredVisits(visits);
-        _isLoading = false;
-        _error = null;
+      if (term.isEmpty && !_hasActiveFilters) {
+        final counts = await HomeVisitService.dateCounts();
+        if (!mounted || generation != _generation) return;
+        setState(() {
+          _total = counts.values.fold<int>(0, (a, b) => a + b);
+          _filteredVisits = [];
+          _isLoading = false;
+        });
+        return;
+      }
+      final page = await HomeVisitService.window({
+        'view': 'search',
+        'term': term,
+        'mode': _modeFilter,
+        'date': _dateFilter,
+        'start': HomeVisitService.day(DateTime.now()),
+        'offset': append ? '${_filteredVisits.length}' : '0',
       });
-    } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
-        _error = e.toString();
+        _filteredVisits = page.total == null
+            ? _buildFilteredVisits(page.items)
+            : append
+            ? [..._filteredVisits, ...page.items]
+            : page.items;
+        _matched = page.total ?? _filteredVisits.length;
         _isLoading = false;
+        _appending = false;
+      });
+    } catch (error) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _error = error.toString();
+        _isLoading = false;
+        _appending = false;
       });
     }
   }
 
   void _filterVisits(String query) {
-    setState(() {
-      _filteredVisits = _buildFilteredVisits();
-    });
+    _generation++;
+    _timer?.cancel();
+    setState(() => _isLoading = true);
+    _timer = Timer(const Duration(milliseconds: 300), _loadVisits);
   }
 
-  List<HomeVisit> _buildFilteredVisits([List<HomeVisit>? visits]) {
+  List<HomeVisit> _buildFilteredVisits(List<HomeVisit> visits) {
     final query = _searchController.text.trim().toLowerCase();
     final hasQuery = query.isNotEmpty;
 
@@ -97,7 +135,7 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
       return [];
     }
 
-    final result = (visits ?? _allVisits).where((visit) {
+    final result = visits.where((visit) {
       final matchesQuery =
           !hasQuery ||
           visit.patientName.toLowerCase().contains(query) ||
@@ -155,8 +193,8 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
     setState(() {
       _modeFilter = 'all';
       _dateFilter = 'all';
-      _filteredVisits = _buildFilteredVisits();
     });
+    _loadVisits();
   }
 
   @override
@@ -315,7 +353,7 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 Text(
-                  '${_allVisits.length} total visits available',
+                  '$_total total visits available',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                     color: _homeVisitPrimary,
                     fontWeight: FontWeight.w600,
@@ -373,7 +411,7 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: Text(
-                    "${_filteredVisits.length} ${_filteredVisits.length == 1 ? 'result' : 'results'} found",
+                    "$_matched ${_matched == 1 ? 'result' : 'results'} found",
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       color: AppColors.textSecondary,
                       fontWeight: FontWeight.w600,
@@ -397,10 +435,20 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
               AppSpacing.lg,
               AppSpacing.xl,
             ),
-            itemCount: _filteredVisits.length,
+            itemCount:
+                _filteredVisits.length +
+                (_filteredVisits.length < _matched ? 1 : 0),
             separatorBuilder: (context, index) =>
                 const SizedBox(height: AppSpacing.md),
             itemBuilder: (context, index) {
+              if (index == _filteredVisits.length) {
+                return TextButton(
+                  onPressed: _appending
+                      ? null
+                      : () => _loadVisits(append: true),
+                  child: Text(_appending ? 'Loading…' : 'Load more visits'),
+                );
+              }
               final visit = _filteredVisits[index];
               return _buildVisitCard(visit, primaryColor);
             },
@@ -682,7 +730,6 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
                       );
                       if (result == true) {
                         await _loadVisits();
-                        _filterVisits(_searchController.text);
                       }
                     },
                   ),
@@ -827,8 +874,8 @@ class _HomeVisitSearchPageState extends State<HomeVisitSearchPage> {
     setState(() {
       _modeFilter = result.mode;
       _dateFilter = result.date;
-      _filteredVisits = _buildFilteredVisits();
     });
+    _loadVisits();
   }
 
   Widget _buildFilterSection({

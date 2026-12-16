@@ -83,21 +83,21 @@ class _EquipmentListPageState extends State<EquipmentListPage>
   }
 
   void _handleSearchChanged() {
+    if (_searchQuery == _searchController.text) return;
     setState(() {
       _searchQuery = _searchController.text;
     });
 
-    if (_currentIndex == 0) {
-      _availableSearchDebounce?.cancel();
-      _availableSearchDebounce = Timer(
-        const Duration(milliseconds: 300),
-        () => _fetchAvailableEquipment(search: _searchQuery),
-      );
-    }
+    _availableSearchDebounce?.cancel();
+    _availableSearchDebounce = Timer(
+      const Duration(milliseconds: 300),
+      _loadAllData,
+    );
   }
 
   void _handleTabSelection() {
     if (_tabController.index != _currentIndex) {
+      _availableSearchDebounce?.cancel();
       setState(() {
         _currentIndex = _tabController.index;
       });
@@ -115,61 +115,91 @@ class _EquipmentListPageState extends State<EquipmentListPage>
   }
 
   void _loadAllData() {
+    _availableSearchDebounce?.cancel();
     final auth = context.read<AuthService>();
-    if (auth.canAccessEquipment) {
+    if (_currentIndex == 0 && auth.canAccessEquipment) {
       _fetchAvailableEquipment(search: _searchQuery);
-    } else {
-      setState(() => _loadingAvailable = false);
-    }
-    if (auth.canAccessEquipmentDistribution) {
+    } else if (_currentIndex == 1 && auth.canAccessEquipmentDistribution) {
       _fetchDistributedEquipment();
-    } else {
-      setState(() => _loadingDistributed = false);
     }
   }
 
-  Future<void> _fetchAvailableEquipment({String? search}) async {
+  bool _moreAvailable = false;
+  bool _addingAvailable = false;
+  Future<void> _fetchAvailableEquipment({
+    String? search,
+    bool append = false,
+  }) async {
+    if (append &&
+        (_addingAvailable || _availableSearchDebounce?.isActive == true)) {
+      return;
+    }
     final requestId = ++_availableRequestId;
     final normalizedSearch = (search ?? _searchQuery).trim();
-
     setState(() {
-      _loadingAvailable = true;
+      _loadingAvailable = !append;
+      _addingAvailable = append;
       _errorAvailable = null;
     });
-
     try {
-      final list = await EquipmentService.getInventoryEquipment(
-        search: normalizedSearch,
+      final page = await EquipmentService.inventoryPage(
+        normalizedSearch,
+        append ? _availableItems.length : 0,
       );
-      if (!mounted || requestId != _availableRequestId) {
-        return;
-      }
-      setState(() => _availableItems = list);
+      if (!mounted || requestId != _availableRequestId) return;
+      setState(() {
+        _availableItems = append
+            ? [..._availableItems, ...page.items]
+            : page.items;
+        _moreAvailable = page.hasMore;
+      });
     } catch (e) {
-      if (!mounted || requestId != _availableRequestId) {
-        return;
-      }
+      if (!mounted || requestId != _availableRequestId) return;
       setState(() => _errorAvailable = e.toString());
     } finally {
       if (mounted && requestId == _availableRequestId) {
-        setState(() => _loadingAvailable = false);
+        setState(() => _loadingAvailable = _addingAvailable = false);
       }
     }
   }
 
-  Future<void> _fetchDistributedEquipment() async {
+  bool _moreDistributed = false;
+  bool _addingDistributed = false;
+  int _distributedRequest = 0;
+
+  Future<void> _fetchDistributedEquipment({bool append = false}) async {
+    if (append &&
+        (_addingDistributed || _availableSearchDebounce?.isActive == true)) {
+      return;
+    }
+    final request = ++_distributedRequest;
     setState(() {
-      _loadingDistributed = true;
+      _loadingDistributed = !append;
+      _addingDistributed = append;
       _errorDistributed = null;
     });
-
     try {
-      final list = await EquipmentSupplyService.getActiveSupplies();
-      if (mounted) setState(() => _distributedItems = list);
-    } catch (e) {
-      if (mounted) setState(() => _errorDistributed = e.toString());
+      final page = await EquipmentSupplyService.page(
+        active: true,
+        inventory: true,
+        search: _searchQuery,
+        offset: append ? _distributedItems.length : 0,
+      );
+      if (!mounted || request != _distributedRequest) return;
+      setState(() {
+        _distributedItems = append
+            ? [..._distributedItems, ...page.items]
+            : page.items;
+        _moreDistributed = page.hasMore;
+      });
+    } catch (error) {
+      if (mounted && request == _distributedRequest) {
+        setState(() => _errorDistributed = error.toString());
+      }
     } finally {
-      if (mounted) setState(() => _loadingDistributed = false);
+      if (mounted && request == _distributedRequest) {
+        setState(() => _loadingDistributed = _addingDistributed = false);
+      }
     }
   }
 
@@ -412,10 +442,18 @@ class _EquipmentListPageState extends State<EquipmentListPage>
         AppInsets.screenHorizontal(context),
         112,
       ),
-      itemCount: _availableItems.length,
+      itemCount: _availableItems.length + (_moreAvailable ? 1 : 0),
       separatorBuilder: (context, index) =>
           const SizedBox(height: AppSpacing.sm),
       itemBuilder: (context, index) {
+        if (index == _availableItems.length) {
+          return TextButton(
+            onPressed: _addingAvailable
+                ? null
+                : () => _fetchAvailableEquipment(append: true),
+            child: const Text('Load more equipment'),
+          );
+        }
         final eq = _availableItems[index];
         final auth = context.read<AuthService>();
         final isDamaged = eq.isDamaged;
@@ -659,7 +697,7 @@ class _EquipmentListPageState extends State<EquipmentListPage>
     if (_errorDistributed != null) {
       return _errorState(_errorDistributed!, _fetchDistributedEquipment);
     }
-    if (_distributedItems.isEmpty) {
+    if (_distributedItems.isEmpty && _searchQuery.isEmpty) {
       return _emptyState(
         icon: Icons.assignment_turned_in_outlined,
         title: 'No distributed equipment',
@@ -690,10 +728,18 @@ class _EquipmentListPageState extends State<EquipmentListPage>
         AppInsets.screenHorizontal(context),
         112,
       ),
-      itemCount: filteredItems.length,
+      itemCount: filteredItems.length + (_moreDistributed ? 1 : 0),
       separatorBuilder: (context, index) =>
           const SizedBox(height: AppSpacing.sm),
       itemBuilder: (context, index) {
+        if (index == filteredItems.length) {
+          return TextButton(
+            onPressed: _addingDistributed
+                ? null
+                : () => _fetchDistributedEquipment(append: true),
+            child: const Text('Load more distributions'),
+          );
+        }
         final supply = filteredItems[index];
         final recipient =
             supply.patientName ?? supply.receiverName ?? 'Unknown';
@@ -1841,7 +1887,7 @@ class _EquipmentFormPageState extends State<EquipmentFormPage> {
 
   Future<void> _loadEquipment() async {
     try {
-      final list = await EquipmentService.getAllEquipment();
+      final list = await EquipmentService.options(distribution: false);
       if (mounted) {
         // Deduplicate by name so each equipment type appears only once
         final seen = <String>{};

@@ -5,6 +5,16 @@ import 'package:oruma_app/services/api_service.dart';
 class VolunteerAvailabilityRequestService {
   VolunteerAvailabilityRequestService._();
 
+  static Future<int> pendingCount() async {
+    final result = await ApiService.get<dynamic>(
+      '${ApiConfig.volunteerAvailabilityRequestsEndpoint}?status=pending&view=count',
+    );
+    final data = result.data;
+    if (data is List) return data.length;
+    if (data is Map) return data['count'] as int;
+    throw Exception(result.error);
+  }
+
   static Future<List<VolunteerAvailabilityRequest>> getRequests({
     String? status,
   }) async {

@@ -11,6 +11,65 @@ class HomeVisitService {
   static const _keyAll = 'home_visits:all';
   static const _ttl = Duration(minutes: 5);
 
+  static Future<Map<String, int>> dateCounts() => AppCache.get(
+    'home_visits:dates',
+    ttl: _ttl,
+    loader: () async {
+      final result = await ApiService.get<dynamic>(
+        '${ApiConfig.homeVisitsEndpoint}?view=dateCounts',
+      );
+      final data = result.data;
+      if (data is List) {
+        return countDates(data.map((row) => row['visitDate'].toString()));
+      }
+      if (data == null) throw Exception(result.error);
+      return <String, int>{
+        for (final row in data['dates'])
+          row['_id'].toString(): row['count'] as int,
+      };
+    },
+  );
+
+  static Map<String, int> countDates(Iterable<String> dates) {
+    final counts = <String, int>{};
+    for (final date in dates) {
+      counts[date] = (counts[date] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  static String day(DateTime date) => date.toIso8601String().substring(0, 10);
+
+  static Future<({List<HomeVisit> items, int? total})> window(
+    Map<String, String> query,
+  ) async {
+    final url = Uri.parse(
+      ApiConfig.homeVisitsEndpoint,
+    ).replace(queryParameters: query);
+    final result = await ApiService.get<dynamic>(url.toString());
+    final data = result.data;
+    if (data == null) throw Exception(result.error);
+    final rows = data is List ? data : data['items'] as List;
+    return (
+      items: rows.map((row) => HomeVisit.fromJson(row)).toList(),
+      total: data is List ? null : data['total'] as int,
+    );
+  }
+
+  static Future<List<HomeVisit>> calendar(DateTime first, DateTime last) {
+    final start = day(first);
+    final end = day(DateTime(last.year, last.month, last.day + 1));
+    return AppCache.get(
+      'home_visits:calendar:$start:$end',
+      ttl: _ttl,
+      loader: () async => (await window({
+        'view': 'calendar',
+        'start': start,
+        'end': end,
+      })).items,
+    );
+  }
+
   /// Get all home visits from the API. Cached for [_ttl].
   static Future<List<HomeVisit>> getAllHomeVisits() async {
     return AppCache.get<List<HomeVisit>>(

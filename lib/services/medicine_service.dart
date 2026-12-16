@@ -10,6 +10,36 @@ class MedicineService {
   static const _keyAll = 'medicines:all';
   static const _ttl = Duration(minutes: 15);
 
+  static Future<List<Medicine>> selectors() => AppCache.get(
+    'medicines:selectors',
+    ttl: _ttl,
+    loader: () => _fetchMedicines(selector: true),
+  );
+
+  static Future<({List<Medicine> items, bool hasMore})> page({
+    required String search,
+    int offset = 0,
+    bool supply = false,
+  }) async {
+    final url = Uri.parse(ApiConfig.v2MedicinesEndpoint).replace(
+      queryParameters: {
+        'view': 'page',
+        'offset': '$offset',
+        'limit': supply ? '10' : '25',
+        if (search.isNotEmpty) 'search': search,
+        if (supply) 'lookup': 'supply',
+      },
+    );
+    final result = await ApiService.get<dynamic>(url.toString());
+    final data = result.data;
+    if (data == null) throw Exception(result.error);
+    final rows = data is List ? data : data['items'] as List;
+    return (
+      items: rows.map((row) => Medicine.fromJson(row)).toList(),
+      hasMore: data is Map && data['hasMore'] == true,
+    );
+  }
+
   /// Get all medicines. Cached for [_ttl] when no search query is given.
   /// Search results are always fetched live (dynamic, parameterised queries).
   static Future<List<Medicine>> getMedicines({String? search}) async {
@@ -28,8 +58,12 @@ class MedicineService {
     );
   }
 
-  static Future<List<Medicine>> _fetchMedicines({String? search}) async {
+  static Future<List<Medicine>> _fetchMedicines({
+    String? search,
+    bool selector = false,
+  }) async {
     var url = ApiConfig.v2MedicinesEndpoint;
+    if (selector) url += '?view=selector';
     if (search != null) {
       url += '?search=${Uri.encodeQueryComponent(search)}';
     }

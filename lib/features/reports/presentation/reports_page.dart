@@ -57,6 +57,7 @@ class _ReportsPageState extends State<ReportsPage> {
   late final ScrollController _tableVerticalScrollController;
   late final ScrollController _tableHorizontalScrollController;
   ReportResult? _result;
+  int _generation = 0;
   bool _loading = false;
   bool _exporting = false;
   String? _error;
@@ -106,10 +107,10 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   Future<void> _load({int? page}) async {
-    if (_loading ||
-        !context.read<AuthService>().hasFeature(_type.requiredFeatureId)) {
+    if (!context.read<AuthService>().hasFeature(_type.requiredFeatureId)) {
       return;
     }
+    final request = ++_generation;
     if (page != null) _filters = _filters.copyWith(page: page);
     setState(() {
       _loading = true;
@@ -117,16 +118,16 @@ class _ReportsPageState extends State<ReportsPage> {
     });
     try {
       final result = await ReportService.fetch(_type, _filters);
-      if (!mounted) return;
+      if (!mounted || request != _generation) return;
       setState(() => _result = result);
       if (_tableVerticalScrollController.hasClients) {
         _tableVerticalScrollController.jumpTo(0);
       }
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _generation) return;
       setState(() => _error = _friendlyError(error));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _generation) setState(() => _loading = false);
     }
   }
 

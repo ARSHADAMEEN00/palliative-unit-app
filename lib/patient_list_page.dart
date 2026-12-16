@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'services/patient_service.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:provider/provider.dart';
 import 'package:oruma_app/models/patient.dart';
-import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_paging.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/pt_registration.dart';
 import 'package:oruma_app/patient_details_page.dart';
@@ -31,7 +32,8 @@ class PatientListPage extends StatefulWidget {
   State<PatientListPage> createState() => _PatientListPageState();
 }
 
-class _PatientListPageState extends State<PatientListPage> {
+class _PatientListPageState extends State<PatientListPage>
+    with PatientPaging<PatientListPage> {
   // Data
   List<Patient> _allPatients = [];
   PatientCounts? _counts;
@@ -57,9 +59,10 @@ class _PatientListPageState extends State<PatientListPage> {
   void initState() {
     super.initState();
     _searchController.addListener(() {
-      setState(() {
-        _searchQuery = _searchController.text.toLowerCase();
-      });
+      final next = _searchController.text.toLowerCase();
+      if (_searchQuery == next) return;
+      _searchQuery = next;
+      schedulePatients(() => _loadPatients(searchOnly: true));
     });
     _loadConfig();
     _loadPatients();
@@ -138,35 +141,35 @@ class _PatientListPageState extends State<PatientListPage> {
     super.dispose();
   }
 
-  Future<void> _loadPatients() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-
-    try {
-      final response = await PatientService.getPatientsList(
+  Future<void> _loadPatients({bool append = false, bool searchOnly = false}) =>
+      loadPatientPage(
+        includeCounts: !searchOnly || _counts == null,
+        append: append,
         filter: _currentFilter,
+        view: 'list',
+        term: _searchQuery,
         village: _selectedVillage != 'All' ? _selectedVillage : null,
         ward: _selectedWard != 'All' ? _selectedWard : null,
         currentWardIds: _selectedCareWardIds.toList(),
+        onStart: () {
+          _isLoading = true;
+          _error = null;
+        },
+        onSuccess: (rows, counts) {
+          if (append) {
+            final ids = _allPatients.map((row) => row.id).toSet();
+            _allPatients.addAll(rows.where((row) => ids.add(row.id)));
+          } else {
+            _allPatients = rows;
+          }
+          if (counts != null) _counts = counts;
+          _isLoading = false;
+        },
+        onError: (error) {
+          _isLoading = false;
+          _error = error.toString();
+        },
       );
-      if (mounted) {
-        setState(() {
-          _allPatients = response.patients;
-          _counts = response.counts;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.toString();
-          _isLoading = false;
-        });
-      }
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -414,10 +417,14 @@ class _PatientListPageState extends State<PatientListPage> {
                       AppInsets.screenHorizontal(context),
                       112,
                     ),
-                    itemCount: filteredPatients.length,
+                    itemCount:
+                        filteredPatients.length + (hasMorePatients ? 1 : 0),
                     separatorBuilder: (context, index) =>
                         const SizedBox(height: AppSpacing.xs),
                     itemBuilder: (context, index) {
+                      if (index == filteredPatients.length) {
+                        return morePatients(() => _loadPatients(append: true));
+                      }
                       final patient = filteredPatients[index];
                       return _buildPatientCard(context, patient);
                     },

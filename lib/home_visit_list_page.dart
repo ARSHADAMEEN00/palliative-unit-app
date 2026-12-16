@@ -78,12 +78,17 @@ class _HomeVisitListPageState extends State<HomeVisitListPage> {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
+  int _generation = 0;
   void _refreshVisits() {
+    final request = ++_generation;
     setState(() {
-      _visitsFuture = HomeVisitService.getAllHomeVisits().then((visits) {
-        _allVisits = visits;
-        return visits;
-      });
+      _visitsFuture =
+          HomeVisitService.calendar(_weekDates.first, _weekDates.last).then((
+            visits,
+          ) {
+            if (request == _generation) _allVisits = visits;
+            return visits;
+          });
     });
   }
 
@@ -121,6 +126,7 @@ class _HomeVisitListPageState extends State<HomeVisitListPage> {
     }
     _pageController = PageController(initialPage: initialPage);
     _pageViewKey = UniqueKey();
+    _refreshVisits();
   }
 
   void _goToPreviousWeek() {
@@ -204,10 +210,11 @@ class _HomeVisitListPageState extends State<HomeVisitListPage> {
           "Home Visits",
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: (isSmall
-                  ? Theme.of(context).textTheme.titleMedium
-                  : Theme.of(context).textTheme.titleLarge)
-              ?.copyWith(fontWeight: FontWeight.w700),
+          style:
+              (isSmall
+                      ? Theme.of(context).textTheme.titleMedium
+                      : Theme.of(context).textTheme.titleLarge)
+                  ?.copyWith(fontWeight: FontWeight.w700),
         ),
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -872,10 +879,9 @@ class _HomeVisitListPageState extends State<HomeVisitListPage> {
 
   /// Synchronously refresh visits and wait for completion
   Future<void> _refreshVisitsSync() async {
-    _allVisits = await HomeVisitService.getAllHomeVisits();
-    if (mounted) {
-      setState(() {});
-    }
+    if (!mounted) return;
+    _refreshVisits();
+    await _visitsFuture;
   }
 
   Widget _buildEmptyDayState() {

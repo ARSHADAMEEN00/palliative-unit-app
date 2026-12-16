@@ -136,6 +136,7 @@ class WardService {
     );
     if (result.isSuccess && result.data != null) {
       AppCache.invalidatePrefix('patients:');
+      AppCache.invalidatePrefix('home_visits:');
       return Patient.fromJson(result.data!);
     }
     throw Exception(result.error ?? 'Failed to move patient');
@@ -159,5 +160,7 @@ class WardService {
 
   static void _invalidate() {
     AppCache.invalidatePrefix('wards:');
+    AppCache.invalidatePrefix('patients:');
+    AppCache.invalidatePrefix('home_visits:');
   }
 }

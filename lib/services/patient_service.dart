@@ -10,6 +10,102 @@ class PatientService {
   static const _prefix = 'patients:';
   static const _ttl = Duration(minutes: 5);
 
+  static Future<({int alive, int newAlive})> homeCounts() {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month).toUtc();
+    return AppCache.get(
+      'patients:summary:$start',
+      ttl: _ttl,
+      loader: () async {
+        final uri = Uri.parse(ApiConfig.patientsEndpoint).replace(
+          queryParameters: {
+            'view': 'summary',
+            'monthStart': start.toIso8601String(),
+            'filter': 'alive',
+          },
+        );
+        final result = await ApiService.get<Map<String, dynamic>>(
+          uri.toString(),
+        );
+        final data = result.data;
+        if (data == null) throw Exception(result.error);
+        if (data['patients'] is List) {
+          final legacy = PatientListResponse.fromJson(data);
+          return (
+            alive: legacy.counts.aliveCount,
+            newAlive: legacy.patients
+                .where((p) => p.createdAt?.isBefore(start) == false)
+                .length,
+          );
+        }
+        return (
+          alive: data['aliveCount'] as int,
+          newAlive: data['newAliveCount'] as int,
+        );
+      },
+    );
+  }
+
+  static Future<({List<Patient> patients, PatientCounts? counts, bool hasMore})>
+  page({
+    required String filter,
+    required String view,
+    required String term,
+    int offset = 0,
+    bool includeCounts = true,
+    bool exactName = false,
+    String? village,
+    String? ward,
+    List<String>? currentWardIds,
+  }) async {
+    final uri = Uri.parse(ApiConfig.patientsEndpoint).replace(
+      queryParameters: {
+        'view': view,
+        if (!includeCounts) 'counts': 'skip',
+        if (exactName) 'exactName': 'true',
+        'filter': filter,
+        'term': term,
+        'offset': '$offset',
+        'limit': '25',
+        if (village != null) 'village': village,
+        if (ward != null) 'ward': ward,
+        if (currentWardIds?.isNotEmpty == true)
+          'currentWardIds': currentWardIds!.join(','),
+      },
+    );
+    final result = await ApiService.get<Map<String, dynamic>>(uri.toString());
+    final data = result.data;
+    if (data == null) {
+      throw Exception(result.error ?? 'Failed to fetch patients');
+    }
+    final response = PatientListResponse.fromJson(data);
+    final patients = response.patients;
+    // Older servers ignore view/term and return the complete list.
+    if (!data.containsKey('hasMore') && term.isNotEmpty) {
+      patients.removeWhere(
+        (p) => ![
+          p.name,
+          p.registerId,
+          if (view != 'list') p.place,
+          if (view != 'picker') p.phone,
+          if (view == 'visit' || view == 'assessment') p.phone2,
+          if (view == 'assessment') p.address,
+          if (view == 'list' || view == 'assessment') p.village,
+        ].any((v) => v?.toLowerCase().contains(term.toLowerCase()) == true),
+      );
+    }
+    if (view == 'assessment' && !data.containsKey('hasMore')) {
+      patients.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+    }
+    return (
+      patients: patients,
+      counts: data['counts'] == null ? null : response.counts,
+      hasMore: data['hasMore'] == true,
+    );
+  }
+
   /// Get all patients from the API. Adapter for legacy calls.
   static Future<List<Patient>> getAllPatients({bool? isDead}) async {
     String filter = 'all';
@@ -135,6 +231,7 @@ class PatientService {
 
     if (result.isSuccess && result.data != null) {
       AppCache.invalidatePrefix(_prefix);
+      AppCache.invalidatePrefix('home_visits:');
       return Patient.fromJson(result.data!);
     }
 
@@ -150,6 +247,7 @@ class PatientService {
 
     if (result.isSuccess && result.data != null) {
       AppCache.invalidatePrefix(_prefix);
+      AppCache.invalidatePrefix('home_visits:');
       return Patient.fromJson(result.data!);
     }
 
@@ -162,6 +260,7 @@ class PatientService {
 
     if (result.isSuccess) {
       AppCache.invalidatePrefix(_prefix);
+      AppCache.invalidatePrefix('home_visits:');
       return true;
     }
 

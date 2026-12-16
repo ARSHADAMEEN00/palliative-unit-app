@@ -41,7 +41,9 @@ class HomeVisit {
 
     return HomeVisit(
       id: json['_id']?.toString() ?? json['id']?.toString(),
-      patientId: json['patient'] is Map ? json['patient']['_id']?.toString() : json['patient']?.toString(),
+      patientId: json['patient'] is Map
+          ? (json['patient']['_id'] ?? json['patient']['id'])?.toString()
+          : json['patient']?.toString(),
       patientDetails: patientObj,
       patientName: json['patientName']?.toString() ?? '',
       address: json['address']?.toString() ?? '',
@@ -49,11 +51,12 @@ class HomeVisit {
       visitMode: json['visitMode']?.toString() ?? 'new',
       team: json['team']?.toString(),
       notes: json['notes']?.toString(),
-      volunteerIds: (json['volunteer_ids'] as List<dynamic>? ??
-              json['volunteerIds'] as List<dynamic>? ??
-              const [])
-          .map((e) => e.toString())
-          .toList(),
+      volunteerIds:
+          (json['volunteer_ids'] as List<dynamic>? ??
+                  json['volunteerIds'] as List<dynamic>? ??
+                  const [])
+              .map((e) => e.toString())
+              .toList(),
       createdBy: json['createdBy'] is Map
           ? json['createdBy']['name']?.toString()
           : json['createdBy']?.toString(),

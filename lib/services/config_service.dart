@@ -64,11 +64,14 @@ class ConfigService {
     required String localBody,
     required String wardNumber,
     required String newName,
+    String? newNumber,
   }) {
     return _renameLsgEntry({
       'type': 'ward',
       'localBody': localBody,
       'wardNumber': wardNumber,
+      if (newNumber != null && newNumber.trim().isNotEmpty)
+        'newNumber': newNumber.trim(),
       'newName': newName,
     });
   }

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:oruma_app/features/visit_assessment/presentation/screens/visit_assessment_list_screen.dart';
 import 'package:oruma_app/features/visit_assessment/presentation/widgets/assessment_theme.dart';
 import 'package:oruma_app/models/patient.dart';
-import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_paging.dart';
 import 'package:oruma_app/widgets/adaptive_app_scaffold.dart';
 import 'package:oruma_app/widgets/app_bottom_nav_router.dart';
 import 'package:oruma_app/widgets/compact_app_bottom_bar.dart';
@@ -16,7 +16,8 @@ class VisitAssessmentVisitPickerScreen extends StatefulWidget {
 }
 
 class _VisitAssessmentVisitPickerScreenState
-    extends State<VisitAssessmentVisitPickerScreen> {
+    extends State<VisitAssessmentVisitPickerScreen>
+    with PatientPaging<VisitAssessmentVisitPickerScreen> {
   final _searchController = TextEditingController();
   List<Patient> _patients = [];
   bool _loading = true;
@@ -51,33 +52,37 @@ class _VisitAssessmentVisitPickerScreenState
     }).toList();
   }
 
-  Future<void> _loadPatients() async {
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    try {
-      final patients = await PatientService.getAllPatients(isDead: false);
-      patients.sort(
-        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-      );
-      if (!mounted) return;
-      setState(() {
-        _patients = patients;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = error.toString().replaceFirst('Exception: ', '');
-      });
-    }
-  }
+  Future<void> _loadPatients({bool append = false}) => loadPatientPage(
+    append: append,
+    filter: 'alive',
+    view: 'assessment',
+    term: _searchController.text.trim(),
+    onStart: () {
+      _loading = true;
+      _error = null;
+    },
+    onSuccess: (rows, counts) {
+      if (append) {
+        final ids = _patients.map((row) => row.id).toSet();
+        _patients.addAll(rows.where((row) => ids.add(row.id)));
+      } else {
+        _patients = rows;
+      }
 
-  void _refreshFilter() => setState(() {});
+      _loading = false;
+    },
+    onError: (error) {
+      _loading = false;
+      _error = error.toString();
+    },
+  );
+
+  String _previousSearch = '';
+  void _refreshFilter() {
+    if (_previousSearch == _searchController.text) return;
+    _previousSearch = _searchController.text;
+    schedulePatients(_loadPatients);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -166,9 +171,11 @@ class _VisitAssessmentVisitPickerScreenState
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(14, 2, 14, 18),
-        itemCount: patients.length,
+        itemCount: patients.length + (hasMorePatients ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (context, index) => _patientCard(patients[index]),
+        itemBuilder: (context, index) => index == patients.length
+            ? morePatients(() => _loadPatients(append: true))
+            : _patientCard(patients[index]),
       ),
     );
   }

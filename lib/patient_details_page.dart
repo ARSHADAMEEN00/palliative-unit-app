@@ -997,6 +997,18 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                 'Register ID',
                 _value(_currentPatient.registerId),
               ),
+              if (_currentPatient.caseSheetNumber?.trim().isNotEmpty == true)
+                _infoRow(
+                  Icons.description_outlined,
+                  'Case sheet no.',
+                  _value(_currentPatient.caseSheetNumber),
+                ),
+              if (_currentPatient.rationCard?.trim().isNotEmpty == true)
+                _infoRow(
+                  Icons.credit_card_outlined,
+                  'Ration card',
+                  _value(_currentPatient.rationCard),
+                ),
               _infoRow(
                 Icons.person_outline,
                 'Full name',
@@ -1192,6 +1204,38 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                 'Care plan',
                 _value(_currentPatient.plan),
               ),
+              if (_currentPatient.symptoms.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _infoRow(
+                  Icons.sick_outlined,
+                  'Symptoms',
+                  _currentPatient.symptoms.join(', '),
+                ),
+              ],
+              if (_currentPatient.isHomeCareProvided != null) ...[
+                const SizedBox(height: 16),
+                _infoRow(
+                  Icons.home_outlined,
+                  'Home care provided',
+                  _currentPatient.isHomeCareProvided! ? 'Yes' : 'No',
+                ),
+              ],
+              if (_currentPatient.homeCareVisit?.trim().isNotEmpty == true) ...[
+                const SizedBox(height: 16),
+                _infoRow(
+                  Icons.event_repeat_outlined,
+                  'Home care visit',
+                  _value(_currentPatient.homeCareVisit),
+                ),
+              ],
+              if (_currentPatient.notes?.trim().isNotEmpty == true) ...[
+                const SizedBox(height: 16),
+                _infoRow(
+                  Icons.notes_outlined,
+                  'Notes',
+                  _value(_currentPatient.notes),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: AppSpacing.md),

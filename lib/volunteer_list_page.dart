@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/models/config.dart';
@@ -52,46 +53,77 @@ class _VolunteerListPageState extends State<VolunteerListPage>
         setState(() {});
       }
     });
-    _searchController.addListener(() => setState(() {}));
+    _searchController.addListener(() {
+      if (_term == _searchController.text.trim()) return;
+      _term = _searchController.text.trim();
+      _generation++;
+      _timer?.cancel();
+      _timer = Timer(const Duration(milliseconds: 300), _loadData);
+    });
     _loadData();
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadData({bool showLoading = true}) async {
-    if (showLoading) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
+  Timer? _timer;
+  int _generation = 0;
+  int _offset = 0;
+  int _approved = 0, _pending = 0, _matchedApproved = 0, _matchedPending = 0;
+  bool _adding = false;
+  String _term = '';
 
+  Future<void> _loadData({bool showLoading = true, bool append = false}) async {
+    if (!mounted || (append && (_adding || _timer?.isActive == true))) return;
+    final request = ++_generation;
+    _timer?.cancel();
+    setState(() {
+      _adding = append;
+      _loading = !append && showLoading;
+      _error = null;
+    });
     try {
-      final results = await Future.wait([
-        VolunteerService.getVolunteers(),
-        ConfigService.getConfig(),
-      ]);
-      final config = results[1] as Config;
-      if (!mounted) return;
+      final offset = append ? _offset : 0;
+      final page = await VolunteerService.directory(
+        offset,
+        _term,
+        _selectedVillage,
+        _selectedWard,
+      );
+      final config = _villages.isEmpty ? await ConfigService.getConfig() : null;
+      if (!mounted || request != _generation) return;
       setState(() {
-        _volunteers = results[0] as List<Volunteer>;
-        _villages = [...config.villages]..sort(compareNaturally);
-        _allWards = sortWardConfigs(config.wards);
-        _updateFilteredWards();
-        _error = null;
+        _volunteers = append ? [..._volunteers, ...page.items] : page.items;
+        _offset = offset + 25;
+        _approved = page.approved;
+        _pending = page.pending;
+        _matchedApproved = page.matchedApproved;
+        _matchedPending = page.matchedPending;
+        if (config != null) {
+          _villages = [...config.villages]..sort(compareNaturally);
+          _allWards = sortWardConfigs(config.wards);
+          _updateFilteredWards();
+        }
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _generation) return;
       setState(() => _error = _friendlyError(error));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _generation) {
+        setState(() => _loading = _adding = false);
+      }
     }
   }
+
+  Widget _loadMore() => TextButton(
+    onPressed: _adding ? null : () => _loadData(append: true),
+    child: const Text('Load more volunteers'),
+  );
 
   void _updateFilteredWards() {
     if (_selectedVillage == 'All') {
@@ -220,12 +252,8 @@ class _VolunteerListPageState extends State<VolunteerListPage>
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
-    final totalApproved = _volunteers
-        .where((item) => item.applicationStatus == 'approved')
-        .length;
-    final totalPending = _volunteers
-        .where((item) => item.applicationStatus == 'pending')
-        .length;
+    final totalApproved = _approved;
+    final totalPending = _pending;
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isSmall = screenWidth < 440;
@@ -248,10 +276,11 @@ class _VolunteerListPageState extends State<VolunteerListPage>
             'Volunteers',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: (isSmall
-                    ? Theme.of(context).textTheme.titleMedium
-                    : Theme.of(context).textTheme.titleLarge)
-                ?.copyWith(fontWeight: FontWeight.w700),
+            style:
+                (isSmall
+                        ? Theme.of(context).textTheme.titleMedium
+                        : Theme.of(context).textTheme.titleLarge)
+                    ?.copyWith(fontWeight: FontWeight.w700),
           ),
           actions: [
             Padding(
@@ -429,6 +458,7 @@ class _VolunteerListPageState extends State<VolunteerListPage>
                       _selectedVillage = value;
                       _updateFilteredWards();
                     });
+                    _loadData();
                   },
                 ),
               ),
@@ -458,6 +488,7 @@ class _VolunteerListPageState extends State<VolunteerListPage>
                   onChanged: (value) {
                     if (value == null) return;
                     setState(() => _selectedWard = value);
+                    _loadData();
                   },
                 ),
               ),
@@ -532,7 +563,7 @@ class _VolunteerListPageState extends State<VolunteerListPage>
         children: [
           _listSectionHeader(
             'Approved volunteers',
-            '${volunteers.length} active',
+            '$_matchedApproved active',
             Icons.verified_outlined,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -542,6 +573,7 @@ class _VolunteerListPageState extends State<VolunteerListPage>
               child: _volunteerCard(volunteer, auth),
             ),
           ),
+          if (volunteers.length < _matchedApproved) _loadMore(),
         ],
       ),
     );
@@ -567,7 +599,7 @@ class _VolunteerListPageState extends State<VolunteerListPage>
         children: [
           _listSectionHeader(
             'New registrations',
-            '${pending.length} awaiting approval',
+            '$_matchedPending awaiting approval',
             Icons.how_to_reg_outlined,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -577,6 +609,7 @@ class _VolunteerListPageState extends State<VolunteerListPage>
               child: _registrationCard(volunteer),
             ),
           ),
+          if (pending.length < _matchedPending) _loadMore(),
         ],
       ),
     );

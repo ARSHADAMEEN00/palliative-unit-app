@@ -11,7 +11,24 @@ class MedicineSupplyService {
   static const _keyAll = 'med_supplies:all';
   static const _ttl = Duration(minutes: 5);
 
-  /// Get all medicine supplies from the API. Cached for [_ttl].
+  /// Page complete patient and ward histories so a return stays with its supply.
+  static Future<({List<MedicineSupply> items, bool hasMore})> page(
+    int offset,
+    Map<String, String> filters,
+  ) async {
+    final url = Uri.parse(ApiConfig.v2MedicineSuppliesEndpoint).replace(
+      queryParameters: {'view': 'histories', 'offset': '$offset', ...filters},
+    );
+    final result = await ApiService.get<dynamic>(url.toString());
+    final data = result.data;
+    if (data == null) throw Exception(result.error);
+    final rows = data is List ? data : data['items'] as List;
+    return (
+      items: rows.map((row) => MedicineSupply.fromJson(row)).toList(),
+      hasMore: data is Map && data['hasMore'] == true,
+    );
+  }
+
   static Future<List<MedicineSupply>> getAllMedicineSupplies({
     bool forceRefresh = false,
     String? localBody,
@@ -32,10 +49,15 @@ class MedicineSupplyService {
   }
 
   static Future<List<MedicineSupply>> _fetchAllMedicineSupplies({
+    String? existingPatient,
     String? localBody,
     String? wardId,
   }) async {
     final query = <String, String>{
+      if (existingPatient != null) ...{
+        'view': 'existing',
+        'patient': existingPatient,
+      },
       if (localBody?.trim().isNotEmpty == true) 'localBody': localBody!.trim(),
       if (wardId?.trim().isNotEmpty == true) 'wardId': wardId!.trim(),
     };
@@ -126,7 +148,9 @@ class MedicineSupplyService {
     final targetKey = _patientIdentityKey(supply);
     if (targetKey == null) return null;
 
-    final supplies = await _fetchAllMedicineSupplies();
+    final supplies = await _fetchAllMedicineSupplies(
+      existingPatient: supply.patientDbId,
+    );
     final matches =
         supplies
             .where((item) => _patientIdentityKey(item) == targetKey)

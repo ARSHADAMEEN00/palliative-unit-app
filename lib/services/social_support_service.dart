@@ -10,9 +10,24 @@ class SocialSupportService {
   static const _keyAll = 'social:all';
   static const _ttl = Duration(minutes: 5);
 
-  /// Get social supports. The unfiltered list (no patientId, dates, or search)
-  /// is cached for [_ttl]. Filtered calls are always fetched live so
-  /// patient-specific views stay accurate.
+  /// Page records after patient, date and text filters.
+  static Future<({List<SocialSupport> items, bool hasMore})> page(
+    int offset,
+    Map<String, String> filters,
+  ) async {
+    final url = Uri.parse(ApiConfig.v2SocialSupportEndpoint).replace(
+      queryParameters: {'view': 'page', 'offset': '$offset', ...filters},
+    );
+    final result = await ApiService.get<dynamic>(url.toString());
+    final data = result.data;
+    if (data == null) throw Exception(result.error);
+    final rows = data is List ? data : data['items'] as List;
+    return (
+      items: rows.map((row) => SocialSupport.fromJson(row)).toList(),
+      hasMore: data is Map && data['hasMore'] == true,
+    );
+  }
+
   static Future<List<SocialSupport>> getAllSocialSupports({
     String? patientId,
     DateTime? fromDate,

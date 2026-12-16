@@ -6,6 +6,7 @@ import 'package:oruma_app/models/social_support.dart';
 import 'package:oruma_app/models/volunteer.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_lookup.dart';
 import 'package:oruma_app/services/social_support_service.dart';
 import 'package:oruma_app/services/volunteer_assignment_service.dart';
 import 'package:oruma_app/services/volunteer_service.dart';
@@ -32,7 +33,7 @@ class _SocialSupportPageState extends State<SocialSupportPage> {
   final _formKey = GlobalKey<FormState>();
   final _noteController = TextEditingController();
 
-  List<Patient> _patients = [];
+  final _lookup = PatientLookup(filter: 'alive');
   List<Volunteer> _volunteers = [];
   List<String> _selectedVolunteerIds = [];
   Patient? _selectedPatient;
@@ -73,10 +74,18 @@ class _SocialSupportPageState extends State<SocialSupportPage> {
 
   Future<void> _loadPatients() async {
     try {
-      final patients = await PatientService.getAllPatients(isDead: false);
       final volunteers = await _loadVolunteersSafely();
       final support = widget.socialSupport;
-      final selectedPatient = _findPatientForSupport(patients);
+      Patient? selectedPatient = widget.initialPatient;
+      if (support != null && support.patientObjectId.isNotEmpty) {
+        try {
+          selectedPatient = await PatientService.getPatientById(
+            support.patientObjectId,
+          );
+        } catch (_) {
+          // Keep the supplied selection for archived or unavailable patients.
+        }
+      }
       final initialVolunteer = support == null
           ? _findPatientVolunteer(selectedPatient, volunteers)
           : _findSupportVolunteer(support, volunteers) ??
@@ -87,9 +96,9 @@ class _SocialSupportPageState extends State<SocialSupportPage> {
         try {
           preSelectedIds =
               await VolunteerAssignmentService.getAssignedVolunteerIds(
-            'social_support',
-            support!.id!,
-          );
+                'social_support',
+                support!.id!,
+              );
         } catch (_) {}
       }
 
@@ -99,7 +108,6 @@ class _SocialSupportPageState extends State<SocialSupportPage> {
 
       if (!mounted) return;
       setState(() {
-        _patients = patients;
         _volunteers = volunteers;
         _selectedPatient = selectedPatient;
         _selectedVolunteer = initialVolunteer;
@@ -399,16 +407,8 @@ class _SocialSupportPageState extends State<SocialSupportPage> {
   Widget _patientAutocomplete() {
     return Autocomplete<Patient>(
       displayStringForOption: _patientLabel,
-      optionsBuilder: (textEditingValue) {
-        final query = textEditingValue.text.trim().toLowerCase();
-        if (query.isEmpty) return const Iterable<Patient>.empty();
-        return _patients.where(
-          (patient) =>
-              patient.name.toLowerCase().contains(query) ||
-              (patient.registerId?.toLowerCase().contains(query) ?? false) ||
-              patient.place.toLowerCase().contains(query),
-        );
-      },
+      optionsBuilder: (value) => _lookup.search(context, value),
+      optionsViewBuilder: patientOptionsView(_patientLabel),
       onSelected: _selectPatient,
       fieldViewBuilder: (context, controller, focusNode, onEditingComplete) {
         if (_selectedPatient != null && controller.text.isEmpty) {
@@ -519,16 +519,6 @@ class _SocialSupportPageState extends State<SocialSupportPage> {
       if (sameName && samePhone) return volunteer;
     }
     return null;
-  }
-
-  Patient? _findPatientForSupport(List<Patient> patients) {
-    final support = widget.socialSupport;
-    if (support == null) return widget.initialPatient;
-
-    for (final patient in patients) {
-      if (patient.id == support.patientObjectId) return patient;
-    }
-    return widget.initialPatient;
   }
 
   Volunteer? _findSupportVolunteer(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
@@ -6,7 +7,7 @@ import 'package:oruma_app/models/social_support.dart';
 import 'package:oruma_app/features/reports/models/report_models.dart';
 import 'package:oruma_app/features/reports/presentation/reports_page.dart';
 import 'package:oruma_app/services/auth_service.dart';
-import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_lookup.dart';
 import 'package:oruma_app/services/social_support_service.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
 import 'package:oruma_app/social_support_page.dart';
@@ -29,50 +30,80 @@ class SocialSupportListPage extends StatefulWidget {
 class _SocialSupportListPageState extends State<SocialSupportListPage> {
   final _searchController = TextEditingController();
   List<SocialSupport> _records = [];
-  List<Patient> _patients = [];
+  final _lookup = PatientLookup(filter: 'all');
   Patient? _selectedPatient;
   DateTimeRange? _dateRange;
+  String _term = '';
+  Timer? _searchDebounce;
   bool _loading = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _searchController.addListener(() => setState(() {}));
+    _searchController.addListener(() {
+      if (_term == _searchController.text.trim()) return;
+      _term = _searchController.text.trim();
+      _generation++;
+      _searchDebounce?.cancel();
+      _searchDebounce = Timer(const Duration(milliseconds: 350), _loadData);
+    });
     _loadData();
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadData({bool showLoading = true}) async {
-    if (showLoading) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
+  int _generation = 0;
+  bool _more = false;
+  bool _adding = false;
 
+  Future<void> _loadData({bool showLoading = true, bool append = false}) async {
+    if (!mounted ||
+        (append && (_adding || _searchDebounce?.isActive == true))) {
+      return;
+    }
+    final request = ++_generation;
+    _searchDebounce?.cancel();
+    setState(() {
+      _loading = !append && showLoading;
+      _adding = append;
+      _error = null;
+    });
     try {
-      final results = await Future.wait([
-        SocialSupportService.getAllSocialSupports(),
-        PatientService.getAllPatients(),
-      ]);
-      if (!mounted) return;
+      final page = await SocialSupportService.page(
+        append ? _records.length : 0,
+        {
+          'term': _term,
+          if (_selectedPatient?.id != null) 'selected': _selectedPatient!.id!,
+          if (_selectedPatient != null) 'selectedName': _selectedPatient!.name,
+          if (_dateRange != null) ...{
+            'start': _dateRange!.start.toIso8601String().substring(0, 10),
+            'end': DateTime(
+              _dateRange!.end.year,
+              _dateRange!.end.month,
+              _dateRange!.end.day + 1,
+            ).toIso8601String().substring(0, 10),
+          },
+        },
+      );
+      if (!mounted || request != _generation) return;
       setState(() {
-        _records = results[0] as List<SocialSupport>;
-        _patients = results[1] as List<Patient>;
-        _error = null;
+        _records = append ? [..._records, ...page.items] : page.items;
+        _more = page.hasMore;
       });
     } catch (error) {
-      if (mounted) {
-        setState(() => _error = _friendlyError(error));
+      if (mounted && request == _generation) {
+        setState(() => _error = error.toString());
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _generation) {
+        setState(() => _loading = _adding = false);
+      }
     }
   }
 
@@ -125,23 +156,12 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
   }
 
   Future<void> _openEdit(SocialSupport record) async {
-    Patient? patient;
-    for (final candidate in _patients) {
-      if (candidate.id == record.patientObjectId) {
-        patient = candidate;
-        break;
-      }
-    }
-
     final result = await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ModuleTheme(
           palette: ModulePalettes.socialSupport,
-          child: SocialSupportPage(
-            initialPatient: patient,
-            socialSupport: record,
-          ),
+          child: SocialSupportPage(socialSupport: record),
         ),
       ),
     );
@@ -168,7 +188,10 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
         );
       },
     );
-    if (picked != null) setState(() => _dateRange = picked);
+    if (picked != null && mounted) {
+      setState(() => _dateRange = picked);
+      _loadData();
+    }
   }
 
   Future<void> _deleteRecord(SocialSupport record) async {
@@ -256,10 +279,11 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
           'Social Support',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: (isSmall
-                  ? Theme.of(context).textTheme.titleMedium
-                  : Theme.of(context).textTheme.titleLarge)
-              ?.copyWith(fontWeight: FontWeight.w700),
+          style:
+              (isSmall
+                      ? Theme.of(context).textTheme.titleMedium
+                      : Theme.of(context).textTheme.titleLarge)
+                  ?.copyWith(fontWeight: FontWeight.w700),
         ),
         actions: [
           Padding(
@@ -354,7 +378,10 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
                   color: _supportPrimary,
                   fontWeight: FontWeight.w600,
                 ),
-                onDeleted: () => setState(() => _selectedPatient = null),
+                onDeleted: () {
+                  setState(() => _selectedPatient = null);
+                  _loadData();
+                },
               ),
             ),
           ],
@@ -399,7 +426,10 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
                 IconButton(
                   tooltip: 'Clear date filter',
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => setState(() => _dateRange = null),
+                  onPressed: () {
+                    setState(() => _dateRange = null);
+                    _loadData();
+                  },
                   icon: const Icon(Icons.close, size: 18),
                   color: _supportPrimary,
                 ),
@@ -450,17 +480,12 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
   Widget _patientFilter() {
     return Autocomplete<Patient>(
       displayStringForOption: _patientLabel,
-      optionsBuilder: (textEditingValue) {
-        final query = textEditingValue.text.trim().toLowerCase();
-        if (query.isEmpty) return const Iterable<Patient>.empty();
-        return _patients.where(
-          (patient) =>
-              patient.name.toLowerCase().contains(query) ||
-              (patient.registerId?.toLowerCase().contains(query) ?? false) ||
-              patient.place.toLowerCase().contains(query),
-        );
+      optionsBuilder: (value) => _lookup.search(context, value),
+      optionsViewBuilder: patientOptionsView(_patientLabel),
+      onSelected: (patient) {
+        setState(() => _selectedPatient = patient);
+        _loadData();
       },
-      onSelected: (patient) => setState(() => _selectedPatient = patient),
       fieldViewBuilder: (context, controller, focusNode, onEditingComplete) {
         return TextField(
           controller: controller,
@@ -500,9 +525,17 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
           AppInsets.screenHorizontal(context),
           112,
         ),
-        itemCount: records.length,
+        itemCount: records.length + (_more ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-        itemBuilder: (context, index) => _recordCard(records[index], auth),
+        itemBuilder: (context, index) {
+          if (index == records.length) {
+            return TextButton(
+              onPressed: _adding ? null : () => _loadData(append: true),
+              child: const Text('Load more records'),
+            );
+          }
+          return _recordCard(records[index], auth);
+        },
       ),
     );
   }
@@ -597,9 +630,14 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
           _supportChips(record),
           const SizedBox(height: AppSpacing.sm),
           _detailLine(Icons.person_outline, 'Volunteer', record.volunteerName),
-          if (auth.canViewContactNumbers && record.volunteerContact.trim().isNotEmpty) ...[
+          if (auth.canViewContactNumbers &&
+              record.volunteerContact.trim().isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xs),
-            _detailLine(Icons.call_outlined, 'Contact', record.volunteerContact),
+            _detailLine(
+              Icons.call_outlined,
+              'Contact',
+              record.volunteerContact,
+            ),
           ],
           if (record.note?.trim().isNotEmpty == true) ...[
             const SizedBox(height: AppSpacing.xs),
@@ -759,7 +797,8 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
                   'Volunteer',
                   record.volunteerName,
                 ),
-                if (auth.canViewContactNumbers && record.volunteerContact.trim().isNotEmpty) ...[
+                if (auth.canViewContactNumbers &&
+                    record.volunteerContact.trim().isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.sm),
                   _detailLine(
                     Icons.call_outlined,

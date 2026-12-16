@@ -12,7 +12,6 @@ import 'package:oruma_app/features/reports/models/report_models.dart';
 import 'package:oruma_app/features/reports/presentation/reports_page.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/services/equipment_supply_service.dart';
-import 'package:oruma_app/services/patient_service.dart';
 import 'package:oruma_app/services/ward_service.dart';
 import 'package:oruma_app/services/feature_permissions.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
@@ -47,6 +46,9 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
 
   // All supplies (history)
   List<EquipmentSupply> _allSupplies = [];
+  bool _historyRequested = false;
+  int _activeRequest = 0;
+  int _historyRequest = 0;
   bool _loadingAll = true;
   String? _errorAll;
 
@@ -57,9 +59,11 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
   List<Ward> _wards = const [];
   String? _selectedLocalBody;
   String? _selectedWardId;
-  Map<String, String> _patientRegisterIdsById = {};
-  bool _loadingPatientRegisterIds = false;
-  bool _patientRegisterIdsLoaded = false;
+  int _activeCount = 0;
+  bool _moreActive = false;
+  bool _moreHistory = false;
+  bool _addingActive = false;
+  bool _addingHistory = false;
 
   @override
   void initState() {
@@ -82,13 +86,24 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
 
   void _handleTabChange() {
     if (!_tabController.indexIsChanging && mounted) {
+      if (_tabController.index == 1 && !_historyRequested) {
+        _fetchAllSupplies();
+      }
       setState(() {});
     }
   }
 
-  void _loadData() {
-    _fetchActiveSupplies();
-    _fetchAllSupplies();
+  void _loadData({bool showLoading = true}) {
+    _searchDebounce?.cancel();
+    // The Active tab also supplies the badge shown on History.
+    _fetchActiveSupplies(showLoading: showLoading);
+    if (_tabController.index == 1) {
+      _fetchAllSupplies(showLoading: showLoading);
+    } else {
+      _historyRequest++;
+      _historyRequested = false;
+      _loadingAll = true;
+    }
   }
 
   Future<void> _loadWards() async {
@@ -116,6 +131,7 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
 
   void _handleSearchChanged() {
     final query = _searchController.text.trim();
+    if (query == _searchQuery) return;
 
     setState(() {
       _searchQuery = query;
@@ -124,76 +140,85 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 350), () {
       if (mounted) {
-        _fetchActiveSupplies(showLoading: false);
-        _fetchAllSupplies(showLoading: false);
+        _loadData(showLoading: false);
       }
     });
   }
 
-  Future<void> _fetchActiveSupplies({bool showLoading = true}) async {
-    final search = _searchQuery.trim();
-    final wardRestrictionEnabled =
-        context.read<AuthService>().wardRestrictionEnabled;
+  Future<void> _fetchActiveSupplies({bool showLoading = true}) =>
+      _fetchPage(active: true, showLoading: showLoading);
 
-    if (showLoading) {
-      setState(() {
-        _loadingActive = true;
-        _errorActive = null;
-      });
+  Future<void> _fetchAllSupplies({bool showLoading = true}) =>
+      _fetchPage(active: false, showLoading: showLoading);
+
+  Future<void> _fetchPage({
+    required bool active,
+    bool append = false,
+    bool showLoading = true,
+  }) async {
+    if (append &&
+        (_searchDebounce?.isActive == true ||
+            (active ? _addingActive : _addingHistory))) {
+      return;
     }
-
-    try {
-      final list = await EquipmentSupplyService.getActiveSupplies(
-        search: search.isEmpty ? null : search,
-        localBody: wardRestrictionEnabled ? _selectedLocalBody : null,
-        wardId: wardRestrictionEnabled ? _selectedWardId : null,
-      );
-      if (!mounted || search != _searchQuery.trim()) return;
-      setState(() {
-        _activeSupplies = list;
+    final request = active ? ++_activeRequest : ++_historyRequest;
+    final search = _searchQuery;
+    final restricted = context.read<AuthService>().wardRestrictionEnabled;
+    final existing = active ? _activeSupplies : _allSupplies;
+    bool current() =>
+        mounted &&
+        request == (active ? _activeRequest : _historyRequest) &&
+        search == _searchQuery;
+    setState(() {
+      if (active) {
+        _addingActive = append;
+        _loadingActive = showLoading && !append;
         _errorActive = null;
-      });
-      _ensurePatientRegisterIdsLoaded(list);
-    } catch (e) {
-      if (!mounted || search != _searchQuery.trim()) return;
-      setState(() => _errorActive = e.toString());
-    } finally {
-      if (mounted && search == _searchQuery.trim()) {
-        setState(() => _loadingActive = false);
+      } else {
+        _historyRequested = true;
+        _addingHistory = append;
+        _loadingAll = showLoading && !append;
+        _errorAll = null;
       }
-    }
-  }
-
-  Future<void> _fetchAllSupplies({bool showLoading = true}) async {
-    final search = _searchQuery.trim();
-    final wardRestrictionEnabled =
-        context.read<AuthService>().wardRestrictionEnabled;
-
-    if (showLoading) {
-      setState(() {
-        _loadingAll = true;
-        _errorAll = null;
-      });
-    }
-
+    });
     try {
-      final list = await EquipmentSupplyService.getAllSupplies(
-        search: search.isEmpty ? null : search,
-        localBody: wardRestrictionEnabled ? _selectedLocalBody : null,
-        wardId: wardRestrictionEnabled ? _selectedWardId : null,
+      final page = await EquipmentSupplyService.page(
+        active: active,
+        offset: append ? existing.length : 0,
+        search: search,
+        localBody: restricted ? _selectedLocalBody : null,
+        wardId: restricted ? _selectedWardId : null,
       );
-      if (!mounted || search != _searchQuery.trim()) return;
+      if (!current()) return;
+      final rows = append ? [...existing, ...page.items] : page.items;
       setState(() {
-        _allSupplies = list;
-        _errorAll = null;
+        if (active) {
+          _activeSupplies = rows;
+          _activeCount = page.total ?? _activeCount;
+          _moreActive = page.hasMore;
+        } else {
+          _allSupplies = rows;
+          _moreHistory = page.hasMore;
+        }
       });
-      _ensurePatientRegisterIdsLoaded(list);
-    } catch (e) {
-      if (!mounted || search != _searchQuery.trim()) return;
-      setState(() => _errorAll = e.toString());
+    } catch (error) {
+      if (!current()) return;
+      setState(() {
+        if (active) {
+          _errorActive = error.toString();
+        } else {
+          _errorAll = error.toString();
+        }
+      });
     } finally {
-      if (mounted && search == _searchQuery.trim()) {
-        setState(() => _loadingAll = false);
+      if (current()) {
+        setState(() {
+          if (active) {
+            _loadingActive = _addingActive = false;
+          } else {
+            _loadingAll = _addingHistory = false;
+          }
+        });
       }
     }
   }
@@ -514,7 +539,7 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                 const Text('Active'),
                 if (_activeSupplies.isNotEmpty) ...[
                   const SizedBox(width: AppSpacing.xs),
-                  _countBadge(_activeSupplies.length),
+                  _countBadge(_activeCount),
                 ],
               ],
             ),
@@ -609,7 +634,9 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: SearchableDropdownField<String>(
-                    key: ValueKey('equipment-filter-${_selectedLocalBody ?? ''}'),
+                    key: ValueKey(
+                      'equipment-filter-${_selectedLocalBody ?? ''}',
+                    ),
                     value: _filterWards.any((w) => w.id == _selectedWardId)
                         ? _selectedWardId
                         : '',
@@ -617,10 +644,7 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
                       'All wards',
                       Icons.map_outlined,
                     ),
-                    items: [
-                      '',
-                      ..._filterWards.map((w) => w.id),
-                    ],
+                    items: ['', ..._filterWards.map((w) => w.id)],
                     itemLabel: (id) {
                       if (id.isEmpty) return 'All wards';
                       final match = _filterWards.cast<Ward?>().firstWhere(
@@ -662,47 +686,7 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
   String? _resolvePatientRegisterId(EquipmentSupply supply) {
     final direct = supply.patientRegisterId?.trim();
     if (direct != null && direct.isNotEmpty) return direct;
-    final patientId = supply.patientId?.trim();
-    if (patientId == null || patientId.isEmpty) return null;
-    final resolved = _patientRegisterIdsById[patientId]?.trim();
-    return (resolved != null && resolved.isNotEmpty) ? resolved : null;
-  }
-
-  Future<void> _ensurePatientRegisterIdsLoaded(
-    List<EquipmentSupply> supplies,
-  ) async {
-    if (_patientRegisterIdsLoaded || _loadingPatientRegisterIds) return;
-    final needsLookup = supplies.any(
-      (supply) =>
-          supply.patientId?.trim().isNotEmpty == true &&
-          (supply.patientRegisterId?.trim().isEmpty ?? true),
-    );
-    if (!needsLookup) return;
-
-    _loadingPatientRegisterIds = true;
-    try {
-      final patients = await PatientService.getAllPatients();
-      if (!mounted) return;
-      final map = <String, String>{};
-      for (final patient in patients) {
-        final patientId = patient.id?.trim();
-        final regId = patient.registerId?.trim();
-        if (patientId != null &&
-            patientId.isNotEmpty &&
-            regId != null &&
-            regId.isNotEmpty) {
-          map[patientId] = regId;
-        }
-      }
-      setState(() {
-        _patientRegisterIdsById = map;
-        _patientRegisterIdsLoaded = true;
-      });
-    } catch (_) {
-      // Best-effort fallback when backend response doesn't include registerId.
-    } finally {
-      _loadingPatientRegisterIds = false;
-    }
+    return null;
   }
 
   bool _matchesSearch(EquipmentSupply supply) {
@@ -753,10 +737,18 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
           AppInsets.screenHorizontal(context),
           112,
         ),
-        itemCount: filteredList.length,
+        itemCount: filteredList.length + (_moreActive ? 1 : 0),
         separatorBuilder: (context, index) =>
             const SizedBox(height: AppSpacing.sm),
         itemBuilder: (context, index) {
+          if (index == filteredList.length) {
+            return TextButton(
+              onPressed: _addingActive
+                  ? null
+                  : () => _fetchPage(active: true, append: true),
+              child: const Text('Load more supplies'),
+            );
+          }
           final supply = filteredList[index];
           return _buildSupplyCard(supply, isActive: true);
         },
@@ -798,10 +790,18 @@ class _EquipmentSupplyListPageState extends State<EquipmentSupplyListPage>
           AppInsets.screenHorizontal(context),
           112,
         ),
-        itemCount: filteredList.length,
+        itemCount: filteredList.length + (_moreHistory ? 1 : 0),
         separatorBuilder: (context, index) =>
             const SizedBox(height: AppSpacing.sm),
         itemBuilder: (context, index) {
+          if (index == filteredList.length) {
+            return TextButton(
+              onPressed: _addingHistory
+                  ? null
+                  : () => _fetchPage(active: false, append: true),
+              child: const Text('Load more supplies'),
+            );
+          }
           final supply = filteredList[index];
           return _buildSupplyCard(
             supply,

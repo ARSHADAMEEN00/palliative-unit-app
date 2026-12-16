@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/models/patient.dart';
-import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/widgets/patient_paging.dart';
 import 'package:oruma_app/patient_details_page.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
 import 'package:oruma_app/widgets/adaptive_app_scaffold.dart';
@@ -18,7 +18,8 @@ class DeceasedPatientListPage extends StatefulWidget {
       _DeceasedPatientListPageState();
 }
 
-class _DeceasedPatientListPageState extends State<DeceasedPatientListPage> {
+class _DeceasedPatientListPageState extends State<DeceasedPatientListPage>
+    with PatientPaging<DeceasedPatientListPage> {
   // Data
   List<Patient> _allPatients = [];
   bool _isLoading = true;
@@ -33,9 +34,10 @@ class _DeceasedPatientListPageState extends State<DeceasedPatientListPage> {
   void initState() {
     super.initState();
     _searchController.addListener(() {
-      setState(() {
-        _searchQuery = _searchController.text.toLowerCase();
-      });
+      final next = _searchController.text.toLowerCase();
+      if (_searchQuery == next) return;
+      _searchQuery = next;
+      schedulePatients(_loadPatients);
     });
     _loadPatients();
   }
@@ -46,29 +48,31 @@ class _DeceasedPatientListPageState extends State<DeceasedPatientListPage> {
     super.dispose();
   }
 
-  Future<void> _loadPatients() async {
-    setState(() {
+  Future<void> _loadPatients({bool append = false}) => loadPatientPage(
+    append: append,
+    includeCounts: false,
+    filter: 'dead',
+    view: 'list',
+    term: _searchQuery,
+    onStart: () {
       _isLoading = true;
       _error = null;
-    });
+    },
+    onSuccess: (rows, counts) {
+      if (append) {
+        final ids = _allPatients.map((row) => row.id).toSet();
+        _allPatients.addAll(rows.where((row) => ids.add(row.id)));
+      } else {
+        _allPatients = rows;
+      }
 
-    try {
-      final list = await PatientService.getAllPatients(isDead: true);
-      if (mounted) {
-        setState(() {
-          _allPatients = list;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.toString();
-          _isLoading = false;
-        });
-      }
-    }
-  }
+      _isLoading = false;
+    },
+    onError: (error) {
+      _isLoading = false;
+      _error = error.toString();
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -171,10 +175,13 @@ class _DeceasedPatientListPageState extends State<DeceasedPatientListPage> {
                 AppInsets.screenHorizontal(context),
                 AppSpacing.lg,
               ),
-              itemCount: filteredPatients.length,
+              itemCount: filteredPatients.length + (hasMorePatients ? 1 : 0),
               separatorBuilder: (context, index) =>
                   const SizedBox(height: AppSpacing.md),
               itemBuilder: (context, index) {
+                if (index == filteredPatients.length) {
+                  return morePatients(() => _loadPatients(append: true));
+                }
                 final patient = filteredPatients[index];
                 return _buildPatientCard(context, patient);
               },
@@ -224,8 +231,10 @@ class _DeceasedPatientListPageState extends State<DeceasedPatientListPage> {
   }
 
   Widget _buildPatientCard(BuildContext context, Patient patient) {
-    final canViewDetails =
-        Provider.of<AuthService>(context, listen: false).canViewPatientDetails;
+    final canViewDetails = Provider.of<AuthService>(
+      context,
+      listen: false,
+    ).canViewPatientDetails;
 
     return AppCard(
       padding: const EdgeInsets.all(AppSpacing.md),

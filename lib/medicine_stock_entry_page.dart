@@ -70,7 +70,7 @@ class _MedicineStockEntryPageState extends State<MedicineStockEntryPage> {
 
   Future<void> _loadMedicines() async {
     try {
-      final medicines = await MedicineService.getMedicines();
+      final medicines = await MedicineService.selectors();
       if (!mounted) return;
       setState(() {
         _medicines = medicines;
@@ -204,7 +204,8 @@ class _MedicineStockEntryPageState extends State<MedicineStockEntryPage> {
           sourceLabel: row.sourceController.text.trim().isEmpty
               ? 'Main Stock'
               : row.sourceController.text.trim(),
-          sourceType: row.sourceController.text.trim().toLowerCase() == 'main stock'
+          sourceType:
+              row.sourceController.text.trim().toLowerCase() == 'main stock'
               ? 'main_stock'
               : row.sourceController.text.trim().toLowerCase(),
           note: _emptyToNull(row.noteController.text),
@@ -1018,7 +1019,9 @@ class _StockEntryRow {
   final TextEditingController medicineController = TextEditingController();
   final TextEditingController qtyController = TextEditingController();
   final TextEditingController batchController = TextEditingController();
-  final TextEditingController sourceController = TextEditingController(text: 'Main Stock');
+  final TextEditingController sourceController = TextEditingController(
+    text: 'Main Stock',
+  );
   final TextEditingController noteController = TextEditingController();
   final FocusNode medicineFocusNode = FocusNode();
 
