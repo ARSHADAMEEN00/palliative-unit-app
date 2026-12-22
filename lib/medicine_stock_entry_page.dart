@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:intl/intl.dart';
 import 'package:oruma_app/core/theme/app_typography.dart';
 import 'package:oruma_app/medicine_stock_history_page.dart';
@@ -138,7 +139,7 @@ class _MedicineStockEntryPageState extends State<MedicineStockEntryPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${saved.length} stock entries added'),
+          content: SuccessNotice('${saved.length} stock entries added'),
           backgroundColor: _medicineDarkGreen,
         ),
       );

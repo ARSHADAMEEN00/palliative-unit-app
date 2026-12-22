@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -140,7 +141,7 @@ class _MedicineSupplyPageState extends State<MedicineSupplyPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Medicine supplied successfully'),
+            content: SuccessNotice('Medicine supplied successfully'),
             backgroundColor: _medicineDarkGreen,
           ),
         );

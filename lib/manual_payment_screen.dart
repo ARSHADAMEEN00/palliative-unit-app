@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as image_lib;
 import 'package:image_picker/image_picker.dart';
@@ -271,7 +272,7 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
+        content: SuccessNotice(
           'Payment proof submitted. Your balance will update after superadmin verification.',
         ),
         backgroundColor: AppColors.success,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:intl/intl.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/features/visit_assessment/domain/visit_assessment.dart';
@@ -646,6 +647,7 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
             width: btnSize,
             height: btnSize,
             child: PopupMenuButton<_PatientAction>(
+              popUpAnimationStyle: menuMotion(context),
               tooltip: 'More actions',
               padding: EdgeInsets.zero,
               enabled: !_isMutating,

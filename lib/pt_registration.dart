@@ -58,10 +58,10 @@ class _patientrigisterState extends State<patientrigister> {
       TextEditingController();
   final TextEditingController wardController = TextEditingController();
   final TextEditingController caseSheetNumberController = TextEditingController();
-  final TextEditingController rationCardController = TextEditingController();
   final TextEditingController symptomsController = TextEditingController();
   final TextEditingController notesController = TextEditingController();
   final TextEditingController homeCareVisitController = TextEditingController();
+  String? _selectedRationCard;
   bool? _isHomeCareProvided;
 
   // Dropdown options (loaded from API)
@@ -108,7 +108,9 @@ class _patientrigisterState extends State<patientrigister> {
       _selectedDiseases = List.from(widget.patient!.disease);
       _selectedPlan = widget.patient!.plan;
       caseSheetNumberController.text = widget.patient!.caseSheetNumber ?? '';
-      rationCardController.text = widget.patient!.rationCard ?? '';
+      final existingRation = widget.patient!.rationCard?.trim();
+      _selectedRationCard =
+          (existingRation == null || existingRation.isEmpty) ? null : existingRation;
       symptomsController.text = widget.patient!.symptoms.join(', ');
       notesController.text = widget.patient!.notes ?? '';
       homeCareVisitController.text = widget.patient!.homeCareVisit ?? '';
@@ -289,11 +291,37 @@ class _patientrigisterState extends State<patientrigister> {
     volunteerContactController.dispose();
     wardController.dispose();
     caseSheetNumberController.dispose();
-    rationCardController.dispose();
     symptomsController.dispose();
     notesController.dispose();
     homeCareVisitController.dispose();
     super.dispose();
+  }
+
+  Widget _responsivePair(
+    Widget left,
+    Widget right, {
+    double breakpoint = 480,
+    int leftFlex = 1,
+    int rightFlex = 1,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= breakpoint) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: leftFlex, child: left),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(flex: rightFlex, child: right),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [left, const SizedBox(height: AppSpacing.md), right],
+        );
+      },
+    );
   }
 
   InputDecoration _buildInputDecoration(String label, IconData icon) {
@@ -786,32 +814,39 @@ class _patientrigisterState extends State<patientrigister> {
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: const [CapitalizeWordsInputFormatter()],
                     decoration: _buildInputDecoration(
-                      "Patient Name",
+                      "Patient Name *",
                       Icons.person,
                     ),
                     validator: (val) =>
                         val == null || val.isEmpty ? "Required" : null,
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  SizedBox(
-                    width: 180,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
                     child: TextFormField(
                       controller: ageController,
                       keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(3),
+                      ],
                       decoration: _buildInputDecoration(
-                        "Age",
+                        "Age *",
                         Icons.calendar_today,
                       ),
                       validator: (val) {
                         if (val == null || val.isEmpty) return "Required";
-                        if (int.tryParse(val) == null) return "Invalid";
+                        final age = int.tryParse(val);
+                        if (age == null || age < 0 || age > 130) {
+                          return "Invalid age";
+                        }
                         return null;
                       },
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   Text(
-                    "Gender",
+                    "Gender *",
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       color: AppColors.textSecondary,
                     ),
@@ -939,14 +974,6 @@ class _patientrigisterState extends State<patientrigister> {
                         ),
                     ],
                   ),
-                  if (_selectedDiseases.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8.0),
-                      child: Text(
-                        "Please select at least one disease",
-                        style: TextStyle(color: AppColors.danger, fontSize: 12),
-                      ),
-                    ),
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -962,75 +989,91 @@ class _patientrigisterState extends State<patientrigister> {
                       "Full Address",
                       Icons.home_outlined,
                     ),
-                    validator: (val) =>
-                        val == null || val.isEmpty ? "Required" : null,
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: phoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: _buildInputDecoration(
-                      "Phone Number",
-                      Icons.phone,
+                  _responsivePair(
+                    TextFormField(
+                      controller: phoneController,
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(10),
+                      ],
+                      decoration: _buildInputDecoration(
+                        "Phone Number *",
+                        Icons.phone,
+                      ),
+                      validator: (val) {
+                        if (val == null || val.isEmpty) return "Required";
+                        if (val.length != 10) return "Enter 10 digits";
+                        return null;
+                      },
                     ),
-                    validator: (val) =>
-                        val == null || val.isEmpty ? "Required" : null,
+                    TextFormField(
+                      controller: phone2Controller,
+                      keyboardType: TextInputType.phone,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(10),
+                      ],
+                      decoration: _buildInputDecoration(
+                        "Caregiver Phone",
+                        Icons.phone_android,
+                      ),
+                      validator: (val) {
+                        if (val != null && val.isNotEmpty && val.length != 10) {
+                          return "Enter 10 digits";
+                        }
+                        return null;
+                      },
+                    ),
                   ),
-
                   const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: caregiverNameController,
-                    textCapitalization: TextCapitalization.words,
-                    inputFormatters: [CapitalizeWordsInputFormatter()],
-                    decoration: _buildInputDecoration(
-                      "Caregiver Name",
-                      Icons.badge_outlined,
+                  _responsivePair(
+                    TextFormField(
+                      controller: caregiverNameController,
+                      textCapitalization: TextCapitalization.words,
+                      inputFormatters: [CapitalizeWordsInputFormatter()],
+                      decoration: _buildInputDecoration(
+                        "Caregiver Name",
+                        Icons.badge_outlined,
+                      ),
+                    ),
+                    TextFormField(
+                      controller: relationController,
+                      decoration: _buildInputDecoration(
+                        "Caregiver Relation",
+                        Icons.people_outline,
+                      ),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: relationController,
-                    decoration: _buildInputDecoration(
-                      "Caregiver Relation",
-                      Icons.people_outline,
-                    ),
-                    validator: (val) =>
-                        val == null || val.isEmpty ? "Required" : null,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: phone2Controller,
-                    keyboardType: TextInputType.phone,
-                    decoration: _buildInputDecoration(
-                      "Caregiver Phone Number",
-                      Icons.phone_android,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              _buildSectionCard(
-                title: "Location & Care Plan",
-                icon: Icons.map_outlined,
-                children: [
                   DropdownButtonFormField<String>(
                     decoration: _buildInputDecoration(
-                      "Local body / Zone",
-                      Icons.location_city,
+                      "Ration Card",
+                      Icons.credit_card_outlined,
                     ),
-                    key: ValueKey(_selectedVillage),
-                    initialValue: _selectedVillage,
+                    initialValue: _selectedRationCard,
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.normal,
                       color: AppColors.text,
                     ),
-                    items: villages
+                    items: [
+                      'APL',
+                      'BPL',
+                      'Other',
+                      if (_selectedRationCard != null &&
+                          _selectedRationCard!.isNotEmpty &&
+                          !const ['APL', 'BPL', 'Other']
+                              .contains(_selectedRationCard))
+                        _selectedRationCard!,
+                    ]
                         .map(
-                          (v) => DropdownMenuItem(
-                            value: v,
+                          (option) => DropdownMenuItem(
+                            value: option,
                             child: Text(
-                              v,
+                              option,
                               style: const TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.normal,
@@ -1040,86 +1083,160 @@ class _patientrigisterState extends State<patientrigister> {
                           ),
                         )
                         .toList(),
-                    onChanged: (v) {
-                      setState(() {
-                        _selectedVillage = v;
-                        _selectedCurrentWardId = null;
-                        _selectedWardTitle = null;
-                      });
-                    },
-                    validator: (val) => val == null ? "Required" : null,
+                    onChanged: (v) => setState(() => _selectedRationCard = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              _buildSectionCard(
+                title: "Location & Care Plan",
+                icon: Icons.map_outlined,
+                children: [
+                  _responsivePair(
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      decoration: _buildInputDecoration(
+                        "Local body / Zone *",
+                        Icons.location_city,
+                      ),
+                      key: ValueKey(_selectedVillage),
+                      initialValue: _selectedVillage,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.normal,
+                        color: AppColors.text,
+                      ),
+                      items: villages
+                          .map(
+                            (v) => DropdownMenuItem(
+                              value: v,
+                              child: Text(
+                                v,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.normal,
+                                  color: AppColors.text,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        setState(() {
+                          _selectedVillage = v;
+                          _selectedCurrentWardId = null;
+                          _selectedWardTitle = null;
+                        });
+                      },
+                      validator: (val) => val == null ? "Required" : null,
+                    ),
+                    SearchableDropdownField<String>(
+                      decoration: _buildInputDecoration(
+                        wardRequired ? "Ward *" : "Ward",
+                        Icons.apartment,
+                      ),
+                      key: ValueKey(
+                        '${_selectedVillage ?? ''}:${_selectedCurrentWardId ?? ''}:${_wardsForSelectedLocalBody.length}',
+                      ),
+                      value:
+                          _wardsForSelectedLocalBody.any(
+                            (ward) => ward.id == _selectedCurrentWardId,
+                          )
+                          ? _selectedCurrentWardId
+                          : null,
+                      items: _wardsForSelectedLocalBody
+                          .map((ward) => ward.id)
+                          .toList(),
+                      itemLabel: (id) => _wardById(id)?.label ?? id,
+                      itemSearchText: (id) {
+                        final ward = _wardById(id);
+                        return [
+                          ward?.label,
+                          ward?.localBody,
+                          ward?.lsgWardValue,
+                          ward?.code,
+                        ].whereType<String>().join(' ');
+                      },
+                      dialogTitle: 'Select ward',
+                      searchHintText: 'Search ward name or number',
+                      emptyText: _wardsForSelectedLocalBody.isEmpty
+                          ? 'No wards configured for this local body / zone'
+                          : 'No matching wards',
+                      hintText: _selectedVillage == null
+                          ? 'Select a local body / zone first'
+                          : _wardsForSelectedLocalBody.isEmpty
+                          ? (canCreateWard
+                                ? 'No wards configured — tap to create'
+                                : 'No wards configured for this local body / zone')
+                          : 'Select ward',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.normal,
+                        color: AppColors.text,
+                      ),
+                      onCreateOption: canCreateWard
+                          ? _showCreateWardDialog
+                          : null,
+                      createOptionLabel: (query) =>
+                          query.isEmpty ? 'Create ward' : 'Create "$query"',
+                      onChanged:
+                          (_wardsForSelectedLocalBody.isEmpty && !canCreateWard)
+                          ? null
+                          : (value) {
+                              setState(() {
+                                _selectedCurrentWardId = value;
+                                final selectedWard = _wardById(value);
+                                _selectedWardTitle =
+                                    selectedWard?.lsgWardValue ??
+                                    selectedWard?.name;
+                              });
+                            },
+                      validator: (value) =>
+                          wardRequired && (value == null || value.isEmpty)
+                          ? 'Ward is required'
+                          : null,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  SearchableDropdownField<String>(
-                    decoration: _buildInputDecoration(
-                      wardRequired ? "Ward *" : "Ward (optional)",
-                      Icons.apartment,
+                  _responsivePair(
+                    TextFormField(
+                      controller: placeController,
+                      decoration: _buildInputDecoration(
+                        "Place",
+                        Icons.place,
+                      ),
                     ),
-                    key: ValueKey(
-                      '${_selectedVillage ?? ''}:${_selectedCurrentWardId ?? ''}:${_wardsForSelectedLocalBody.length}',
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      decoration: _buildInputDecoration(
+                        "Care Plan",
+                        Icons.assignment_outlined,
+                      ),
+                      initialValue: _selectedPlan,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.normal,
+                        color: AppColors.text,
+                      ),
+                      items: plans
+                          .map(
+                            (p) => DropdownMenuItem(
+                              value: p,
+                              child: Text(
+                                p,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.normal,
+                                  color: AppColors.text,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) => setState(() => _selectedPlan = v),
                     ),
-                    value:
-                        _wardsForSelectedLocalBody.any(
-                          (ward) => ward.id == _selectedCurrentWardId,
-                        )
-                        ? _selectedCurrentWardId
-                        : null,
-                    items: _wardsForSelectedLocalBody
-                        .map((ward) => ward.id)
-                        .toList(),
-                    itemLabel: (id) => _wardById(id)?.label ?? id,
-                    itemSearchText: (id) {
-                      final ward = _wardById(id);
-                      return [
-                        ward?.label,
-                        ward?.localBody,
-                        ward?.lsgWardValue,
-                        ward?.code,
-                      ].whereType<String>().join(' ');
-                    },
-                    dialogTitle: 'Select ward',
-                    searchHintText: 'Search ward name or number',
-                    emptyText: _wardsForSelectedLocalBody.isEmpty
-                        ? 'No wards configured for this local body / zone'
-                        : 'No matching wards',
-                    hintText: _selectedVillage == null
-                        ? 'Select a local body / zone first'
-                        : _wardsForSelectedLocalBody.isEmpty
-                        ? (canCreateWard
-                              ? 'No wards configured — tap to create'
-                              : 'No wards configured for this local body / zone')
-                        : 'Select ward',
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.normal,
-                      color: AppColors.text,
-                    ),
-                    onCreateOption: canCreateWard ? _showCreateWardDialog : null,
-                    createOptionLabel: (query) =>
-                        query.isEmpty ? 'Create ward' : 'Create "$query"',
-                    onChanged:
-                        (_wardsForSelectedLocalBody.isEmpty && !canCreateWard)
-                        ? null
-                        : (value) {
-                            setState(() {
-                              _selectedCurrentWardId = value;
-                              final selectedWard = _wardById(value);
-                              _selectedWardTitle =
-                                  selectedWard?.lsgWardValue ??
-                                  selectedWard?.name;
-                            });
-                          },
-                    validator: (value) =>
-                        wardRequired && (value == null || value.isEmpty)
-                        ? 'Ward is required'
-                        : null,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: placeController,
-                    decoration: _buildInputDecoration("Place", Icons.place),
-                    validator: (val) =>
-                        val == null || val.isEmpty ? "Required" : null,
                   ),
                   const SizedBox(height: AppSpacing.md),
                   TextFormField(
@@ -1133,98 +1250,76 @@ class _patientrigisterState extends State<patientrigister> {
                     const SizedBox(height: AppSpacing.md),
                     _volunteerSelector(),
                   ],
-                  const SizedBox(height: AppSpacing.md),
-                  DropdownButtonFormField<String>(
-                    decoration: _buildInputDecoration(
-                      "Care Plan",
-                      Icons.assignment_outlined,
-                    ),
-                    initialValue: _selectedPlan,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.normal,
-                      color: AppColors.text,
-                    ),
-                    items: plans
-                        .map(
-                          (p) => DropdownMenuItem(
-                            value: p,
-                            child: Text(
-                              p,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.normal,
-                                color: AppColors.text,
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _selectedPlan = v),
-                    validator: (val) => val == null ? "Required" : null,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: caseSheetNumberController,
-                    decoration: _buildInputDecoration(
-                      "Case Sheet Registration Number (Optional)",
-                      Icons.description_outlined,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: rationCardController,
-                    decoration: _buildInputDecoration(
-                      "Ration Card (e.g. APL, BPL, AAY)",
-                      Icons.credit_card_outlined,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: symptomsController,
-                    decoration: _buildInputDecoration(
-                      "Patient's Symptoms (comma separated)",
-                      Icons.sick_outlined,
-                    ),
-                    maxLines: 2,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  DropdownButtonFormField<bool>(
-                    decoration: _buildInputDecoration(
-                      "Is home care currently being provided?",
-                      Icons.home_outlined,
-                    ),
-                    initialValue: _isHomeCareProvided,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.normal,
-                      color: AppColors.text,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: true, child: Text("Yes")),
-                      DropdownMenuItem(value: false, child: Text("No")),
-                    ],
-                    onChanged: (v) => setState(() => _isHomeCareProvided = v),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: homeCareVisitController,
-                    decoration: _buildInputDecoration(
-                      "Home Care Visit (e.g. Every 2 weeks, Monthly)",
-                      Icons.event_repeat_outlined,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: notesController,
-                    decoration: _buildInputDecoration(
-                      "Notes",
-                      Icons.notes_outlined,
-                    ),
-                    maxLines: 3,
-                  ),
                 ],
               ),
+              if (isEditing &&
+                  (widget.patient!.isExcelImported ||
+                      (widget.patient!.caseSheetNumber?.trim().isNotEmpty ==
+                          true) ||
+                      widget.patient!.symptoms.isNotEmpty ||
+                      (widget.patient!.notes?.trim().isNotEmpty == true) ||
+                      widget.patient!.isHomeCareProvided != null ||
+                      (widget.patient!.homeCareVisit?.trim().isNotEmpty ==
+                          true))) ...[
+                const SizedBox(height: AppSpacing.lg),
+                _buildSectionCard(
+                  title: "Excel Import Details",
+                  icon: Icons.table_chart_outlined,
+                  children: [
+                    TextFormField(
+                      controller: caseSheetNumberController,
+                      decoration: _buildInputDecoration(
+                        "Case Sheet Registration Number",
+                        Icons.description_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    TextFormField(
+                      controller: symptomsController,
+                      decoration: _buildInputDecoration(
+                        "Patient's Symptoms",
+                        Icons.sick_outlined,
+                      ),
+                      maxLines: 2,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    DropdownButtonFormField<bool>(
+                      decoration: _buildInputDecoration(
+                        "Is home care currently being provided?",
+                        Icons.home_outlined,
+                      ),
+                      initialValue: _isHomeCareProvided,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.normal,
+                        color: AppColors.text,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: true, child: Text("Yes")),
+                        DropdownMenuItem(value: false, child: Text("No")),
+                      ],
+                      onChanged: (v) => setState(() => _isHomeCareProvided = v),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    TextFormField(
+                      controller: homeCareVisitController,
+                      decoration: _buildInputDecoration(
+                        "Home Care Visit",
+                        Icons.event_repeat_outlined,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    TextFormField(
+                      controller: notesController,
+                      decoration: _buildInputDecoration(
+                        "Notes",
+                        Icons.notes_outlined,
+                      ),
+                      maxLines: 3,
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -1439,7 +1534,7 @@ class _patientrigisterState extends State<patientrigister> {
     // Trigger rebuild to show gender error if needed
     if (!genderSelected) setState(() {});
 
-    if (isValid && genderSelected && _selectedDiseases.isNotEmpty) {
+    if (isValid && genderSelected) {
       setState(() => _isLoading = true);
 
       try {
@@ -1448,10 +1543,10 @@ class _patientrigisterState extends State<patientrigister> {
           name: CapitalizeWordsInputFormatter.capitalizeWords(
             nameController.text.trim(),
           ),
-          relation: relationController.text,
+          relation: relationController.text.trim(),
           gender: _gender!,
-          address: addressController.text,
-          phone: phoneController.text,
+          address: addressController.text.trim(),
+          phone: phoneController.text.trim(),
           phone2: phone2Controller.text.trim().isEmpty
               ? null
               : phone2Controller.text.trim(),
@@ -1459,7 +1554,7 @@ class _patientrigisterState extends State<patientrigister> {
               ? null
               : caregiverNameController.text.trim(),
           age: int.parse(ageController.text),
-          place: placeController.text,
+          place: placeController.text.trim(),
           village: _selectedVillage!,
           ward: _selectedWardTitle == null
               ? null
@@ -1472,25 +1567,32 @@ class _patientrigisterState extends State<patientrigister> {
           volunteerContact: _selectedVolunteer?.phone,
           volunteerId: _selectedVolunteer?.id,
           disease: _selectedDiseases,
-          plan: _selectedPlan!,
-          caseSheetNumber: caseSheetNumberController.text.trim().isEmpty
+          plan: _selectedPlan ?? '',
+          rationCard: _selectedRationCard,
+          caseSheetNumber: widget.patient == null
               ? null
-              : caseSheetNumberController.text.trim(),
-          rationCard: rationCardController.text.trim().isEmpty
+              : (caseSheetNumberController.text.trim().isEmpty
+                  ? null
+                  : caseSheetNumberController.text.trim()),
+          symptoms: widget.patient == null
+              ? const []
+              : symptomsController.text
+                  .split(RegExp(r'[,;\n]+'))
+                  .map((s) => s.trim())
+                  .where((s) => s.isNotEmpty)
+                  .toList(),
+          notes: widget.patient == null
               ? null
-              : rationCardController.text.trim(),
-          symptoms: symptomsController.text
-              .split(RegExp(r'[,;\n]+'))
-              .map((s) => s.trim())
-              .where((s) => s.isNotEmpty)
-              .toList(),
-          notes: notesController.text.trim().isEmpty
+              : (notesController.text.trim().isEmpty
+                  ? null
+                  : notesController.text.trim()),
+          isHomeCareProvided:
+              widget.patient == null ? null : _isHomeCareProvided,
+          homeCareVisit: widget.patient == null
               ? null
-              : notesController.text.trim(),
-          isHomeCareProvided: _isHomeCareProvided,
-          homeCareVisit: homeCareVisitController.text.trim().isEmpty
-              ? null
-              : homeCareVisitController.text.trim(),
+              : (homeCareVisitController.text.trim().isEmpty
+                  ? null
+                  : homeCareVisitController.text.trim()),
           registerId: widget.patient?.registerId,
           registrationDate: _registrationDate,
         );

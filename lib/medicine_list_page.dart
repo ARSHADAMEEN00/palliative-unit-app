@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:oruma_app/core/theme/app_typography.dart';
@@ -924,6 +925,7 @@ class _MedicineListPageState extends State<MedicineListPage> {
         width: 34,
         height: 34,
         child: PopupMenuButton<String>(
+          popUpAnimationStyle: menuMotion(context),
           padding: EdgeInsets.zero,
           icon: const Icon(Icons.more_horiz, size: 22),
           onSelected: (value) {
@@ -2237,15 +2239,18 @@ class _MedicineFormPageState extends State<MedicineFormPage> {
                     _photoPickerField(),
                     Material(
                       color: Colors.transparent,
-                      child: SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
+                      child: ToggleFeedback(
                         value: _isActive,
-                        activeThumbColor: _medicineGreen,
-                        title: const Text('Active medicine'),
-                        subtitle: const Text(
-                          'Inactive medicines remain in history but are clearly marked.',
+                        child: SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          value: _isActive,
+                          activeThumbColor: _medicineGreen,
+                          title: const Text('Active medicine'),
+                          subtitle: const Text(
+                            'Inactive medicines remain in history but are clearly marked.',
+                          ),
+                          onChanged: (value) => setState(() => _isActive = value),
                         ),
-                        onChanged: (value) => setState(() => _isActive = value),
                       ),
                     ),
                   ],

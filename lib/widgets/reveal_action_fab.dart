@@ -71,7 +71,9 @@ class _RevealActionFabState extends State<RevealActionFab> {
       child: AnimatedContainer(
         width: width,
         height: _collapsedSize,
-        duration: AppMotion.normal,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : AppMotion.normal,
         curve: AppMotion.easeOutCubic,
         decoration: BoxDecoration(
           color: enabled ? backgroundColor : AppColors.surface2,
@@ -90,7 +92,9 @@ class _RevealActionFabState extends State<RevealActionFab> {
                 horizontal: _expanded ? AppSpacing.md : 0,
               ),
               child: AnimatedSwitcher(
-                duration: AppMotion.fast,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : AppMotion.fast,
                 layoutBuilder: (currentChild, previousChildren) {
                   return Stack(
                     alignment: Alignment.center,
@@ -105,11 +109,14 @@ class _RevealActionFabState extends State<RevealActionFab> {
                 transitionBuilder: (child, animation) {
                   return FadeTransition(
                     opacity: animation,
-                    child: SizeTransition(
-                      axis: Axis.horizontal,
-                      axisAlignment: -1.0,
-                      sizeFactor: animation,
-                      child: child,
+                    child: ScaleTransition(
+                      scale: animation.drive(Tween(begin: .92, end: 1.0)),
+                      child: SizeTransition(
+                        axis: Axis.horizontal,
+                        axisAlignment: -1.0,
+                        sizeFactor: animation,
+                        child: child,
+                      ),
                     ),
                   );
                 },

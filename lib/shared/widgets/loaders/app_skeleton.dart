@@ -27,8 +27,20 @@ class _AppSkeletonBoxState extends State<AppSkeletonBox>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: AppMotion.slow)
-      ..repeat(reverse: true);
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override
@@ -40,9 +52,10 @@ class _AppSkeletonBoxState extends State<AppSkeletonBox>
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: Tween<double>(begin: 0.45, end: 1).animate(
-        CurvedAnimation(parent: _controller, curve: AppMotion.easeInOut),
-      ),
+      opacity: Tween<double>(
+        begin: 0.60,
+        end: 1,
+      ).animate(_controller.drive(CurveTween(curve: AppMotion.easeInOut))),
       child: Container(
         width: widget.width,
         height: widget.height,

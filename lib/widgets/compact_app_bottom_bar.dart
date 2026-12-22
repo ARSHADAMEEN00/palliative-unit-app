@@ -175,7 +175,9 @@ class _BottomNavTile extends StatelessWidget {
                     highlightColor: AppColors.primary.withValues(alpha: 0.06),
                     splashColor: AppColors.primary.withValues(alpha: 0.08),
                     child: AnimatedContainer(
-                      duration: AppMotion.normal,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : AppMotion.normal,
                       curve: AppMotion.easeOutCubic,
                       width: double.infinity,
                       height: 58,
@@ -199,7 +201,18 @@ class _BottomNavTile extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(item.icon, size: AppIcons.large, color: color),
+                          AnimatedScale(
+                            scale: selected ? 1 : .94,
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : AppMotion.fast,
+                            curve: AppMotion.easeOutCubic,
+                            child: Icon(
+                              item.icon,
+                              size: AppIcons.large,
+                              color: color,
+                            ),
+                          ),
                           const SizedBox(height: 2),
                           FittedBox(
                             fit: BoxFit.scaleDown,

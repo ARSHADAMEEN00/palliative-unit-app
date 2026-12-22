@@ -38,7 +38,9 @@ class ModuleSwitchTabs extends StatelessWidget {
               onTap: selected ? null : () => onSelected(index),
               borderRadius: AppRadius.sm,
               child: AnimatedContainer(
-                duration: AppMotion.fast,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : AppMotion.fast,
                 curve: AppMotion.easeOutCubic,
                 height: 25,
                 padding: const EdgeInsets.symmetric(horizontal: 7),
@@ -52,10 +54,17 @@ class ModuleSwitchTabs extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (icons != null) ...[
-                      Icon(
-                        icons![index],
-                        size: 13,
-                        color: selected ? Colors.white : color,
+                      AnimatedScale(
+                        scale: selected ? 1 : .94,
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : AppMotion.fast,
+                        curve: AppMotion.easeOutCubic,
+                        child: Icon(
+                          icons![index],
+                          size: 13,
+                          color: selected ? Colors.white : color,
+                        ),
                       ),
                       const SizedBox(width: 3.5),
                     ],
@@ -68,8 +77,9 @@ class ModuleSwitchTabs extends StatelessWidget {
                         style: TextStyle(
                           color: selected ? Colors.white : color,
                           fontSize: 11,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w600,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
                           letterSpacing: -0.2,
                         ),
                       ),

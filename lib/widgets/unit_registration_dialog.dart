@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
@@ -113,8 +114,7 @@ class _UnitRegistrationDialogState extends State<UnitRegistrationDialog> {
             shape: BoxShape.circle,
             border: Border.all(color: const Color(0xFF86EFAC), width: 2),
           ),
-          child: const Icon(
-            Icons.check_circle_rounded,
+          child: const SuccessCheck(
             color: Color(0xFF16A34A),
             size: 44,
           ),

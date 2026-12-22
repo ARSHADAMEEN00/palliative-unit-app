@@ -1,3 +1,4 @@
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'services/patient_service.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -237,7 +238,7 @@ class _PatientListPageState extends State<PatientListPage>
         scrolledUnderElevation: 0,
         titleSpacing: isSmall ? AppSpacing.xs : AppSpacing.md,
         title: _isSearching
-            ? _buildSearchField('Search patients...')
+            ? SearchReveal(child: _buildSearchField('Search patients...'))
             : Text(
                 "Patients",
                 maxLines: 1,
@@ -406,28 +407,39 @@ class _PatientListPageState extends State<PatientListPage>
                   );
                 }
 
-                return RefreshIndicator(
-                  onRefresh: _loadPatients,
-                  color: AppColors.primary,
-                  backgroundColor: AppColors.surface,
-                  child: ListView.separated(
-                    padding: EdgeInsets.fromLTRB(
-                      AppInsets.screenHorizontal(context),
-                      AppSpacing.md,
-                      AppInsets.screenHorizontal(context),
-                      112,
+                return TweenAnimationBuilder<double>(
+                  tween: Tween(
+                    begin: MediaQuery.disableAnimationsOf(context) ? 1.0 : .68,
+                    end: 1.0,
+                  ),
+                  duration: AppMotion.fast,
+                  builder: (_, opacity, child) =>
+                      Opacity(opacity: opacity, child: child),
+                  child: RefreshIndicator(
+                    onRefresh: _loadPatients,
+                    color: AppColors.primary,
+                    backgroundColor: AppColors.surface,
+                    child: ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        AppInsets.screenHorizontal(context),
+                        AppSpacing.md,
+                        AppInsets.screenHorizontal(context),
+                        112,
+                      ),
+                      itemCount:
+                          filteredPatients.length + (hasMorePatients ? 1 : 0),
+                      separatorBuilder: (context, index) =>
+                          const SizedBox(height: AppSpacing.xs),
+                      itemBuilder: (context, index) {
+                        if (index == filteredPatients.length) {
+                          return morePatients(
+                            () => _loadPatients(append: true),
+                          );
+                        }
+                        final patient = filteredPatients[index];
+                        return _buildPatientCard(context, patient);
+                      },
                     ),
-                    itemCount:
-                        filteredPatients.length + (hasMorePatients ? 1 : 0),
-                    separatorBuilder: (context, index) =>
-                        const SizedBox(height: AppSpacing.xs),
-                    itemBuilder: (context, index) {
-                      if (index == filteredPatients.length) {
-                        return morePatients(() => _loadPatients(append: true));
-                      }
-                      final patient = filteredPatients[index];
-                      return _buildPatientCard(context, patient);
-                    },
                   ),
                 );
               },
@@ -528,11 +540,40 @@ class _PatientListPageState extends State<PatientListPage>
           borderRadius: AppRadius.card,
           border: Border.all(color: AppColors.border),
         ),
-        child: Row(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            _buildTab("All", _counts?.allCount ?? 0, 'all'),
-            _buildTab("Active", _counts?.aliveCount ?? 0, 'alive'),
-            _buildTab("Passed", _counts?.deadCount ?? 0, 'dead'),
+            IgnorePointer(
+              child: AnimatedAlign(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : AppMotion.normal,
+                curve: AppMotion.easeOutCubic,
+                alignment: switch (_currentFilter) {
+                  'alive' => AlignmentDirectional.center,
+                  'dead' => AlignmentDirectional.centerEnd,
+                  _ => AlignmentDirectional.centerStart,
+                },
+                child: FractionallySizedBox(
+                  widthFactor: 1 / 3,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: AppRadius.md,
+                      boxShadow: AppShadow.small,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                _buildTab("All", _counts?.allCount ?? 0, 'all'),
+                _buildTab("Active", _counts?.aliveCount ?? 0, 'alive'),
+                _buildTab("Passed", _counts?.deadCount ?? 0, 'dead'),
+              ],
+            ),
           ],
         ),
       ),
@@ -561,15 +602,7 @@ class _PatientListPageState extends State<PatientListPage>
               _loadPatients();
             }
           },
-          child: AnimatedContainer(
-            duration: AppMotion.normal,
-            curve: AppMotion.easeOutCubic,
-            decoration: BoxDecoration(
-              color: isSelected ? AppColors.surface : Colors.transparent,
-              borderRadius: AppRadius.md,
-              boxShadow: isSelected ? AppShadow.small : AppShadow.none,
-            ),
-            alignment: Alignment.center,
+          child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Row(
@@ -597,13 +630,18 @@ class _PatientListPageState extends State<PatientListPage>
                             : AppColors.surface2,
                         borderRadius: BorderRadius.circular(999),
                       ),
-                      child: Text(
-                        FormatUtils.formatCompactCount(count),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: isSelected
-                              ? activeColor
-                              : AppColors.textSecondary,
-                          fontWeight: FontWeight.w700,
+                      child: FeedbackSwap(
+                        roll: true,
+                        child: Text(
+                          FormatUtils.formatCompactCount(count),
+                          key: ValueKey(count),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: isSelected
+                                    ? activeColor
+                                    : AppColors.textSecondary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                       ),
                     ),
@@ -1656,10 +1694,13 @@ class _PatientIconButton extends StatelessWidget {
         child: SizedBox(
           width: size,
           height: size,
-          child: Icon(
-            icon,
-            size: iconSize ?? (size <= 38 ? 19.0 : AppIcons.large),
-            color: AppColors.text,
+          child: FeedbackSwap(
+            child: Icon(
+              key: ValueKey(icon),
+              icon,
+              size: iconSize ?? (size <= 38 ? 19.0 : AppIcons.large),
+              color: AppColors.text,
+            ),
           ),
         ),
       ),

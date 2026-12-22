@@ -1,3 +1,4 @@
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:oruma_app/core/theme/app_colors.dart';
 import 'package:oruma_app/manual_payment_screen.dart';
@@ -123,24 +124,28 @@ class _BillingPlanScreenState extends State<BillingPlanScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: _isSearching
-            ? TextField(
-                controller: _searchController,
-                autofocus: true,
-                style: TextStyle(color: titleColor, fontSize: 16),
-                decoration: InputDecoration(
-                  hintText: 'Search by title or invoice #',
-                  hintStyle: TextStyle(
-                    color: isDark ? AppColors.darkTextSecondary : const Color(0xFF9CA3AF),
-                    fontSize: 14,
+            ? SearchReveal(
+                child: TextField(
+                  controller: _searchController,
+                  autofocus: true,
+                  style: TextStyle(color: titleColor, fontSize: 16),
+                  decoration: InputDecoration(
+                    hintText: 'Search by title or invoice #',
+                    hintStyle: TextStyle(
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : const Color(0xFF9CA3AF),
+                      fontSize: 14,
+                    ),
+                    border: InputBorder.none,
                   ),
-                  border: InputBorder.none,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: _onSearchSubmitted,
+                  onChanged: (val) {
+                    _filter = _filter.copyWith(searchQuery: val);
+                    _loadTransactions();
+                  },
                 ),
-                textInputAction: TextInputAction.search,
-                onSubmitted: _onSearchSubmitted,
-                onChanged: (val) {
-                  _filter = _filter.copyWith(searchQuery: val);
-                  _loadTransactions();
-                },
               )
             : Text(
                 'Billing',
@@ -153,9 +158,12 @@ class _BillingPlanScreenState extends State<BillingPlanScreen> {
               ),
         actions: [
           IconButton(
-            icon: Icon(
-              _isSearching ? Icons.close : Icons.search,
-              color: titleColor,
+            icon: FeedbackSwap(
+              child: Icon(
+                key: ValueKey(_isSearching),
+                _isSearching ? Icons.close : Icons.search,
+                color: titleColor,
+              ),
             ),
             onPressed: _toggleSearch,
           ),

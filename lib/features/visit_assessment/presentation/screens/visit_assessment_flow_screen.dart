@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:oruma_app/features/visit_assessment/presentation/providers/visit_assessment_controller.dart';
 import 'package:oruma_app/features/visit_assessment/presentation/screens/steps/care_plan_step.dart';
 import 'package:oruma_app/features/visit_assessment/presentation/screens/steps/clinical_notes_step.dart';
@@ -295,8 +296,7 @@ class VisitAssessmentFlowScreen extends StatelessWidget {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          icon: const Icon(
-            Icons.check_circle,
+          icon: const SuccessCheck(
             color: assessmentGreen,
             size: 42,
           ),

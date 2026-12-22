@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:oruma_app/widgets/damaged_seal_stamp.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/equipment_supply_list_page.dart';
@@ -589,6 +590,7 @@ class _EquipmentListPageState extends State<EquipmentListPage>
                   ],
                   if (auth.canEdit || auth.canDelete)
                     PopupMenuButton<String>(
+                      popUpAnimationStyle: menuMotion(context),
                       iconColor: AppColors.textSecondary,
                       onSelected: (value) async {
                         if (value == 'edit') {
@@ -782,6 +784,7 @@ class _EquipmentListPageState extends State<EquipmentListPage>
               ),
               if (context.read<AuthService>().canEdit)
                 PopupMenuButton<String>(
+                  popUpAnimationStyle: menuMotion(context),
                   iconColor: AppColors.textSecondary,
                   onSelected: (val) {
                     if (val == 'return') _returnSupply(supply);

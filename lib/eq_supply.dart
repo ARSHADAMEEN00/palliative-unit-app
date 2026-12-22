@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:provider/provider.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/models/patient.dart';
@@ -350,18 +351,10 @@ class _EqSupplyState extends State<EqSupply> {
         final itemCount = distributedEquipment.length;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: Colors.white),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    itemCount == 1
-                        ? 'Equipment distributed successfully!'
-                        : '$itemCount equipment items distributed successfully!',
-                  ),
-                ),
-              ],
+            content: SuccessNotice(
+              itemCount == 1
+                  ? 'Equipment distributed successfully!'
+                  : '$itemCount equipment items distributed successfully!',
             ),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
@@ -745,119 +738,126 @@ class _EqSupplyState extends State<EqSupply> {
                                         );
                                       },
                                 ),
-                                if (_selectedEquipment.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
-                                  Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: _equipmentSupplyIconSurface,
-                                      borderRadius: AppRadius.sm,
-                                      border: Border.all(
-                                        color: _equipmentSupplyStrong
-                                            .withValues(alpha: 0.16),
-                                      ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'Selected equipment (${_selectedEquipment.length})',
-                                          style: const TextStyle(
-                                            color: _equipmentSupplyStrong,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
+                                SelectionSize(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (_selectedEquipment.isNotEmpty) ...[
+                                        const SizedBox(height: 12),
+                                        Container(
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: _equipmentSupplyIconSurface,
+                                            borderRadius: AppRadius.sm,
+                                            border: Border.all(
+                                              color: _equipmentSupplyStrong
+                                                  .withValues(alpha: 0.16),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Selected equipment (${_selectedEquipment.length})',
+                                                style: const TextStyle(
+                                                  color: _equipmentSupplyStrong,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              ..._selectedEquipment.asMap().entries.map((
+                                                entry,
+                                              ) {
+                                                final index = entry.key;
+                                                final equipment = entry.value;
+                                                return Column(
+                                                  children: [
+                                                    if (index > 0)
+                                                      Divider(
+                                                        height: 1,
+                                                        color: _equipmentSupplyStrong
+                                                            .withValues(alpha: 0.12),
+                                                      ),
+                                                    Row(
+                                                      children: [
+                                                        const Icon(
+                                                          Icons.check_circle,
+                                                          color:
+                                                              _equipmentSupplyStrong,
+                                                          size: 20,
+                                                        ),
+                                                        const SizedBox(width: 8),
+                                                        Expanded(
+                                                          child: Padding(
+                                                            padding:
+                                                                const EdgeInsets.symmetric(
+                                                                  vertical: 8,
+                                                                ),
+                                                            child: Column(
+                                                              crossAxisAlignment:
+                                                                  CrossAxisAlignment
+                                                                      .start,
+                                                              children: [
+                                                                Text(
+                                                                  '${equipment.uniqueId} - ${equipment.name.toUpperCase()}',
+                                                                  style: const TextStyle(
+                                                                    color:
+                                                                        _equipmentSupplyStrong,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    fontSize: 13,
+                                                                  ),
+                                                                ),
+                                                                if (equipment
+                                                                    .place
+                                                                    .isNotEmpty)
+                                                                  Text(
+                                                                    equipment.place,
+                                                                    style:
+                                                                        Theme.of(
+                                                                              context,
+                                                                            )
+                                                                            .textTheme
+                                                                            .bodySmall,
+                                                                  ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        IconButton(
+                                                          tooltip: 'Remove equipment',
+                                                          onPressed: _submitting
+                                                              ? null
+                                                              : () {
+                                                                  setState(() {
+                                                                    _selectedEquipment
+                                                                        .removeAt(
+                                                                          index,
+                                                                        );
+                                                                  });
+                                                                },
+                                                          icon: const Icon(
+                                                            Icons.close,
+                                                            size: 18,
+                                                          ),
+                                                          color:
+                                                              _equipmentSupplyStrong,
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ],
+                                                );
+                                              }),
+                                            ],
                                           ),
                                         ),
-                                        const SizedBox(height: 6),
-                                        ..._selectedEquipment.asMap().entries.map((
-                                          entry,
-                                        ) {
-                                          final index = entry.key;
-                                          final equipment = entry.value;
-                                          return Column(
-                                            children: [
-                                              if (index > 0)
-                                                Divider(
-                                                  height: 1,
-                                                  color: _equipmentSupplyStrong
-                                                      .withValues(alpha: 0.12),
-                                                ),
-                                              Row(
-                                                children: [
-                                                  const Icon(
-                                                    Icons.check_circle,
-                                                    color:
-                                                        _equipmentSupplyStrong,
-                                                    size: 20,
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Expanded(
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            vertical: 8,
-                                                          ),
-                                                      child: Column(
-                                                        crossAxisAlignment:
-                                                            CrossAxisAlignment
-                                                                .start,
-                                                        children: [
-                                                          Text(
-                                                            '${equipment.uniqueId} - ${equipment.name.toUpperCase()}',
-                                                            style: const TextStyle(
-                                                              color:
-                                                                  _equipmentSupplyStrong,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                              fontSize: 13,
-                                                            ),
-                                                          ),
-                                                          if (equipment
-                                                              .place
-                                                              .isNotEmpty)
-                                                            Text(
-                                                              equipment.place,
-                                                              style:
-                                                                  Theme.of(
-                                                                        context,
-                                                                      )
-                                                                      .textTheme
-                                                                      .bodySmall,
-                                                            ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  IconButton(
-                                                    tooltip: 'Remove equipment',
-                                                    onPressed: _submitting
-                                                        ? null
-                                                        : () {
-                                                            setState(() {
-                                                              _selectedEquipment
-                                                                  .removeAt(
-                                                                    index,
-                                                                  );
-                                                            });
-                                                          },
-                                                    icon: const Icon(
-                                                      Icons.close,
-                                                      size: 18,
-                                                    ),
-                                                    color:
-                                                        _equipmentSupplyStrong,
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          );
-                                        }),
                                       ],
-                                    ),
+                                    ],
                                   ),
-                                ],
+                                ),
                                 const SizedBox(height: 16),
 
                                 TextFormField(

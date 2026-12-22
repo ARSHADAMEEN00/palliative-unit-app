@@ -1,3 +1,4 @@
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/models/patient.dart';
@@ -85,7 +86,7 @@ class _DeceasedPatientListPageState extends State<DeceasedPatientListPage>
         scrolledUnderElevation: 0,
         titleSpacing: AppSpacing.md,
         title: _isSearching
-            ? _buildSearchField()
+            ? SearchReveal(child: _buildSearchField())
             : Text(
                 "Passed Away Patients",
                 style: Theme.of(context).textTheme.titleLarge,
@@ -336,7 +337,14 @@ class _DeceasedIconButton extends StatelessWidget {
         child: SizedBox(
           width: 48,
           height: 48,
-          child: Icon(icon, size: AppIcons.large, color: AppColors.text),
+          child: FeedbackSwap(
+            child: Icon(
+              key: ValueKey(icon),
+              icon,
+              size: AppIcons.large,
+              color: AppColors.text,
+            ),
+          ),
         ),
       ),
     );

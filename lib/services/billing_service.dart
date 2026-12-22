@@ -6,6 +6,15 @@ import 'package:oruma_app/services/api_service.dart';
 class BillingService {
   const BillingService();
 
+  Future<ApiResult<String>> createBillingHandoff() {
+    return ApiService.post<String>(
+      '${ApiConfig.baseUrl}/billing/handoff',
+      body: const {},
+      timeout: const Duration(seconds: 10),
+      fromJson: (json) => json['code'] as String,
+    );
+  }
+
   Future<ApiResult<BillingPortal>> fetchBillingPortal() {
     return ApiService.get<BillingPortal>(
       ApiConfig.billingPortalEndpoint,

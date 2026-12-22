@@ -1,3 +1,4 @@
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:oruma_app/core/theme/app_colors.dart';
 import 'package:oruma_app/core/theme/app_icons.dart';
@@ -154,6 +155,12 @@ class _ButtonContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return FeedbackSwap(
+      child: KeyedSubtree(key: ValueKey(loading), child: _content()),
+    );
+  }
+
+  Widget _content() {
     if (loading) {
       return SizedBox.square(
         dimension: isCompact ? 16 : AppIcons.normal,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:intl/intl.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/models/config.dart';
@@ -4070,11 +4071,14 @@ class _ConfigPageState extends State<ConfigPage>
                     ],
                   ),
                 ),
-                Switch.adaptive(
+                ToggleFeedback(
                   value: config.wardPrefixEnabled,
-                  onChanged: (val) {
-                    setState(() => config.wardPrefixEnabled = val);
-                  },
+                  child: Switch.adaptive(
+                    value: config.wardPrefixEnabled,
+                    onChanged: (val) {
+                      setState(() => config.wardPrefixEnabled = val);
+                    },
+                  ),
                 ),
               ],
             ),
@@ -5275,6 +5279,7 @@ class _ConfigPageState extends State<ConfigPage>
         ),
         DataCell(
           PopupMenuButton<String>(
+            popUpAnimationStyle: menuMotion(context),
             enabled: !isUpdating,
             tooltip: 'Change role',
             onSelected: (role) => _updateStaffRole(staff, role),

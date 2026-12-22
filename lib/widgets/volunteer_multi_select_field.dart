@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:oruma_app/core/theme/app_colors.dart';
 import 'package:oruma_app/core/theme/app_spacing.dart';
 import 'package:oruma_app/models/volunteer.dart';
@@ -62,6 +63,7 @@ class _VolunteerMultiSelectFieldState extends State<VolunteerMultiSelectField> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      sheetAnimationStyle: pickerMotion(context),
       backgroundColor: Colors.transparent,
       builder: (context) {
         return _VolunteerPickerSheet(
@@ -134,88 +136,90 @@ class _VolunteerMultiSelectFieldState extends State<VolunteerMultiSelectField> {
         InkWell(
           onTap: _openSelectionSheet,
           borderRadius: BorderRadius.circular(12),
-          child: Container(
-            width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 52),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.surface1,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: selectedIds.isEmpty
-                ? Row(
-                    children: [
-                      const Icon(
-                        Icons.person_add_alt_outlined,
-                        color: AppColors.textSecondary,
-                        size: 20,
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          widget.hint,
-                          style: TextStyle(
-                            color: AppColors.textSecondary.withValues(
-                              alpha: 0.8,
-                            ),
-                            fontSize: 14,
-                          ),
+          child: SelectionSize(
+            child: Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(minHeight: 52),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.surface1,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: selectedIds.isEmpty
+                  ? Row(
+                      children: [
+                        const Icon(
+                          Icons.person_add_alt_outlined,
+                          color: AppColors.textSecondary,
+                          size: 20,
                         ),
-                      ),
-                      const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: AppColors.textSecondary,
-                      ),
-                    ],
-                  )
-                : Wrap(
-                    spacing: AppSpacing.xs,
-                    runSpacing: AppSpacing.xs,
-                    children: selectedIds.map((id) {
-                      final vol = _findVolunteer(id);
-                      final name = vol?.name ?? 'Volunteer';
-                      final initial = name.isNotEmpty
-                          ? name[0].toUpperCase()
-                          : 'V';
-
-                      return Chip(
-                        avatar: CircleAvatar(
-                          radius: 12,
-                          backgroundColor: AppColors.primary.withValues(
-                            alpha: 0.15,
-                          ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
                           child: Text(
-                            initial,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.primary,
+                            widget.hint,
+                            style: TextStyle(
+                              color: AppColors.textSecondary.withValues(
+                                alpha: 0.8,
+                              ),
+                              fontSize: 14,
                             ),
                           ),
                         ),
-                        label: Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: AppColors.textSecondary,
+                        ),
+                      ],
+                    )
+                  : Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      children: selectedIds.map((id) {
+                        final vol = _findVolunteer(id);
+                        final name = vol?.name ?? 'Volunteer';
+                        final initial = name.isNotEmpty
+                            ? name[0].toUpperCase()
+                            : 'V';
+
+                        return Chip(
+                          avatar: CircleAvatar(
+                            radius: 12,
+                            backgroundColor: AppColors.primary.withValues(
+                              alpha: 0.15,
+                            ),
+                            child: Text(
+                              initial,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary,
+                              ),
+                            ),
                           ),
-                        ),
-                        deleteIcon: const Icon(Icons.close_rounded, size: 16),
-                        onDeleted: () => _removeVolunteer(id),
-                        backgroundColor: AppColors.surfaceFloating,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        visualDensity: VisualDensity.compact,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          side: const BorderSide(color: AppColors.border),
-                        ),
-                      );
-                    }).toList(),
-                  ),
+                          label: Text(
+                            name,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                          onDeleted: () => _removeVolunteer(id),
+                          backgroundColor: AppColors.surfaceFloating,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          visualDensity: VisualDensity.compact,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                            side: const BorderSide(color: AppColors.border),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+            ),
           ),
         ),
       ],
@@ -456,18 +460,25 @@ class _VolunteerPickerSheetState extends State<_VolunteerPickerSheet> {
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          secondary: CircleAvatar(
-                            backgroundColor: isChecked
-                                ? AppColors.primary
-                                : AppColors.surface1,
-                            foregroundColor: isChecked
-                                ? Colors.white
-                                : AppColors.text,
-                            child: Text(
-                              initial,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
+                          secondary: AnimatedScale(
+                            scale: isChecked ? 1.0 : .9,
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            child: CircleAvatar(
+                              backgroundColor: isChecked
+                                  ? AppColors.primary
+                                  : AppColors.surface1,
+                              foregroundColor: isChecked
+                                  ? Colors.white
+                                  : AppColors.text,
+                              child: Text(
+                                initial,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
                               ),
                             ),
                           ),

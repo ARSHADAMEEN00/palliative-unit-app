@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:intl/intl.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 import 'package:oruma_app/models/patient.dart';
@@ -599,6 +600,7 @@ class _SocialSupportListPageState extends State<SocialSupportListPage> {
               ),
               if (auth.canEdit || auth.canDelete)
                 PopupMenuButton<String>(
+                  popUpAnimationStyle: menuMotion(context),
                   iconColor: AppColors.textSecondary,
                   onSelected: (value) {
                     if (value == 'edit') _openEdit(record);

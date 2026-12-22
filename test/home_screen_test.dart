@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:oruma_app/core/theme/app_theme.dart';
@@ -366,6 +367,36 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Complete your verification'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('profile upgrade opens sign-in when the handoff is unavailable', (
+    tester,
+  ) async {
+    const channel = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final launches = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      launches.add(call.arguments['url'] as String);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await _pumpHome(tester, 'admin');
+    await tester.tap(find.byTooltip('Open profile'));
+    await tester.pumpAndSettle();
+    final upgrade = find.text('Upgrade your plan');
+    await tester.ensureVisible(upgrade);
+    await tester.pumpAndSettle();
+    await tester.tap(upgrade);
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(upgrade, findsNothing);
+    final uri = Uri.parse(launches.single);
+    expect(uri.origin, 'https://palliativecareapp.ziyaq.in');
+    expect(uri.path, '/upgrade/');
+    expect(uri.queryParameters.keys, ['appVisit']);
+    expect(uri.queryParameters['appVisit'], matches(RegExp(r'^\d+$')));
+    expect(uri.fragment, 'handoff=');
     expect(tester.takeException(), isNull);
   });
 

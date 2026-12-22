@@ -27,6 +27,9 @@ import 'package:oruma_app/deceased_patient_list_page.dart';
 import 'package:oruma_app/email_verification_page.dart';
 import 'package:provider/provider.dart';
 import 'package:oruma_app/services/auth_service.dart';
+import 'package:oruma_app/services/billing_service.dart';
+import 'package:oruma_app/services/billing_window.dart'
+    if (dart.library.js_interop) 'package:oruma_app/services/billing_window_web.dart';
 import 'package:oruma_app/services/config_service.dart';
 import 'package:oruma_app/loginscreen.dart';
 import 'package:oruma_app/services/equipment_supply_service.dart';
@@ -866,11 +869,54 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
     );
   }
 
+  bool _openingUpgradePortal = false;
+
+  Future<void> _openUpgradePortal() async {
+    final auth = context.read<AuthService>();
+    if (_openingUpgradePortal || !auth.isAdmin) return;
+    _openingUpgradePortal = true;
+    final token = auth.token;
+    final messenger = ScaffoldMessenger.of(context);
+    final progress = messenger.showSnackBar(
+      const SnackBar(content: Text('Opening plan and billing…')),
+    );
+    BillingWindow? browser;
+    try {
+      browser = BillingWindow();
+      // Include credential storage in the timeout as well as the HTTP request.
+      final code = await const BillingService()
+          .createBillingHandoff()
+          .then((result) => result.data ?? '')
+          .timeout(const Duration(seconds: 10), onTimeout: () => '');
+      if (!mounted || auth.token != token || !auth.isAdmin) return;
+      // An empty handoff opens manual sign-in without selecting a saved account.
+      final valid = RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(code);
+      // Fragments alone do not invalidate cached copies of the login page.
+      final uri = Uri.https('palliativecareapp.ziyaq.in', '/upgrade/', {
+        'appVisit': DateTime.now().microsecondsSinceEpoch.toString(),
+      }).replace(fragment: valid ? 'handoff=$code' : 'handoff=');
+      if (await browser.open(uri)) {
+        browser = null;
+        return;
+      }
+    } catch (_) {
+      // Avoid logging the one-time link if the browser fails to launch.
+    } finally {
+      _openingUpgradePortal = false;
+      if (mounted) progress.close();
+      browser?.cancel();
+    }
+    if (mounted) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not open billing. Please try again.')),
+      );
+    }
+  }
+
   Future<void> _handleNotificationTap(AppNotification notification) async {
     if (_isBillingNotification(notification)) {
       if (!context.read<AuthService>().isAdmin) return;
-      final uri = Uri.parse('https://palliativecareapp.ziyaq.in/upgrade-plan');
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      await _openUpgradePortal();
       return;
     }
 
@@ -1443,13 +1489,8 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
                                 title: 'Upgrade your plan',
                                 subtitle: 'Explore plans and billings',
                                 onTap: () async {
-                                  final uri = Uri.parse(
-                                    'https://palliativecareapp.ziyaq.in/upgrade-plan',
-                                  );
-                                  await launchUrl(
-                                    uri,
-                                    mode: LaunchMode.externalApplication,
-                                  );
+                                  Navigator.of(sheetContext).pop();
+                                  await _openUpgradePortal();
                                 },
                               ),
                               _buildProfileMenuItem(
@@ -6179,13 +6220,7 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
                         ),
                       );
                     } else {
-                      final uri = Uri.parse(
-                        'https://palliativecareapp.ziyaq.in/upgrade-plan',
-                      );
-                      await launchUrl(
-                        uri,
-                        mode: LaunchMode.externalApplication,
-                      );
+                      await _openUpgradePortal();
                     }
                   },
                   icon: Icon(
@@ -6301,13 +6336,7 @@ class _HomescreenState extends State<Homescreen> with WidgetsBindingObserver {
                         ),
                       );
                     } else {
-                      final uri = Uri.parse(
-                        'https://palliativecareapp.ziyaq.in/upgrade-plan',
-                      );
-                      await launchUrl(
-                        uri,
-                        mode: LaunchMode.externalApplication,
-                      );
+                      await _openUpgradePortal();
                     }
                   },
                   compact: compactHeader,

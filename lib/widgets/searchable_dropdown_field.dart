@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:oruma_app/core/theme/app_design_system.dart';
 
 class SearchableDropdownField<T> extends FormField<T> {
@@ -69,6 +70,7 @@ class _SearchableDropdownFieldState<T> extends FormFieldState<T> {
     final result = await showModalBottomSheet<_SearchableSelection<T>>(
       context: context,
       isScrollControlled: true,
+      sheetAnimationStyle: pickerMotion(context),
       useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => _SearchablePickerSheet<T>(
