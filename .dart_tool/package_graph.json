@@ -5,7 +5,7 @@
   "packages": [
     {
       "name": "oruma_app",
-      "version": "1.0.17+17",
+      "version": "1.0.18+18",
       "dependencies": [
         "cupertino_icons",
         "flutter",
@@ -23,7 +23,8 @@
         "shared_preferences",
         "speech_to_text",
         "upgrader",
-        "url_launcher"
+        "url_launcher",
+        "web"
       ],
       "devDependencies": [
         "flutter_launcher_icons",
@@ -179,6 +180,11 @@
       "dependencies": [
         "flutter"
       ]
+    },
+    {
+      "name": "web",
+      "version": "1.1.1",
+      "dependencies": []
     },
     {
       "name": "url_launcher",
@@ -485,11 +491,6 @@
       "dependencies": [
         "typed_data"
       ]
-    },
-    {
-      "name": "web",
-      "version": "1.1.1",
-      "dependencies": []
     },
     {
       "name": "plugin_platform_interface",
