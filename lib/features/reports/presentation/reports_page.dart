@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -9,11 +10,13 @@ import 'package:oruma_app/features/reports/data/report_service.dart';
 import 'package:oruma_app/features/reports/models/report_models.dart';
 import 'package:oruma_app/features/reports/pdf/report_pdf_generator.dart';
 import 'package:oruma_app/features/reports/presentation/report_config.dart';
+import 'package:oruma_app/screens/pdf_screen.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/models/config.dart';
 import 'package:oruma_app/models/ward.dart';
 import 'package:oruma_app/patient_details_page.dart';
 import 'package:oruma_app/services/patient_service.dart';
+import 'package:oruma_app/services/pdf_jobs.dart';
 import 'package:oruma_app/services/ward_service.dart';
 import 'package:oruma_app/widgets/adaptive_app_scaffold.dart';
 import 'package:oruma_app/widgets/searchable_dropdown_field.dart';
@@ -59,7 +62,6 @@ class _ReportsPageState extends State<ReportsPage> {
   ReportResult? _result;
   int _generation = 0;
   bool _loading = false;
-  bool _exporting = false;
   String? _error;
   Timer? _searchDebounce;
   List<Ward> _wardChoices = const [];
@@ -160,39 +162,39 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   Future<void> _exportPdf() async {
-    if (_exporting ||
-        !context.read<AuthService>().hasFeature(_type.requiredFeatureId)) {
-      return;
-    }
-    setState(() => _exporting = true);
-    try {
-      final report = await ReportService.fetch(_type, _filters, export: true);
-      if (!mounted) return;
-      final auth = context.read<AuthService>();
-      final bytes = await ReportPdfGenerator.generate(
-        definition: _definition,
-        report: report,
-        filters: _filters,
-        unitName: auth.unitName,
-        unitLocation: auth.unitLocation,
-        generatedBy: auth.user?['name']?.toString() ?? auth.role ?? 'User',
-        logoSource: auth.unitLogo ?? auth.unitAppIcon,
-      );
-      await Printing.layoutPdf(
-        name: ReportPdfGenerator.fileName(_type),
-        onLayout: (_) async => bytes,
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_friendlyError(error)),
-          backgroundColor: AppColors.danger,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _exporting = false);
-    }
+    final auth = context.read<AuthService>();
+    if (!auth.hasFeature(_type.requiredFeatureId)) return;
+    final type = _type;
+    final filters = _filters;
+    final definition = _definition;
+    final unitName = auth.unitName;
+    final unitLocation = auth.unitLocation;
+    final generatedBy = auth.user?['name']?.toString() ?? auth.role ?? 'User';
+    final logoSource = auth.unitLogo ?? auth.unitAppIcon;
+    final job = PdfJobs.start(
+      id: 'report:${type.apiSlug}',
+      content: jsonEncode(filters.toQuery(export: true)),
+      title: '${type.label} report',
+      fileName: ReportPdfGenerator.fileName(type),
+      work: (_) async => ReportPdfGenerator.generate(
+        definition: definition,
+        report: await ReportService.fetch(type, filters, export: true),
+        filters: filters,
+        unitName: unitName,
+        unitLocation: unitLocation,
+        generatedBy: generatedBy,
+        logoSource: logoSource,
+      ),
+    );
+    await showPdf(
+      context,
+      job,
+      open: (job) => Printing.layoutPdf(
+        name: job.fileName,
+        onLayout: (_) async => job.bytes!,
+      ),
+      openLabel: 'Print or save',
+    );
   }
 
   @override
@@ -236,13 +238,8 @@ class _ReportsPageState extends State<ReportsPage> {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: 'Export PDF',
-            onPressed: _exporting || _loading ? null : _exportPdf,
-            icon: _exporting
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _loading ? null : _exportPdf,
+            icon: const Icon(Icons.picture_as_pdf_outlined),
           ),
           IconButton(
             visualDensity: VisualDensity.compact,

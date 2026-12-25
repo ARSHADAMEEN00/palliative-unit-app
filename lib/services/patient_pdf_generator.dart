@@ -7,8 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:oruma_app/models/patient.dart';
 import 'package:oruma_app/models/patient_details.dart';
 import 'package:oruma_app/models/medicine_supply_activity.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:oruma_app/services/raster_pdf.dart';
 
 /// Generates a comprehensive multi-page patient report PDF.
 /// Pages are created dynamically — sections flow onto new pages only when the
@@ -17,13 +16,11 @@ class PatientPdfGenerator {
   const PatientPdfGenerator._();
 
   // ─── Layout constants ─────────────────────────────────────────────────────
-  // Keep the drawing layout in 150 DPI A4 coordinates, then rasterise the
-  // recorded canvas at 4x so the PDF embeds 600 DPI A4 pages for printing.
+  // Keep the drawing layout in 150 DPI A4 coordinates, then rasterise at 2x for
+  // 300 DPI, the usual print quality. 600 DPI took over 100 MB for each page.
   static const double _pw = 1240.0;
   static const double _ph = 1754.0;
-  static const double _rasterScale = 4.0;
-  static int get _rasterW => (_pw * _rasterScale).round();
-  static int get _rasterH => (_ph * _rasterScale).round();
+  static const double _rasterScale = 2.0;
   static const String _fontFamily = 'NotoSansMalayalam';
   static const List<String> _fontFallbacks = <String>['Roboto', 'Arial'];
   static const double _marginL = 56.0;
@@ -61,6 +58,7 @@ class PatientPdfGenerator {
   static Future<Uint8List> generate(
     PatientDetails details, {
     PatientReportBrand? brand,
+    ValueChanged<double>? onProgress,
   }) async {
     final reportBrand = brand ?? const PatientReportBrand();
     final logoBytes = await _loadLogo(reportBrand.logoSource);
@@ -265,25 +263,13 @@ class PatientPdfGenerator {
       'No social support recorded',
     );
 
-    final pageBytes = await writer.finish();
+    final pdf = await RasterPdf.build(
+      writer.finish(),
+      scale: _rasterScale,
+      onProgress: onProgress,
+    );
     logo?.dispose();
-
-    // Pack rasterised page images into a PDF document
-    final doc = pw.Document();
-    for (final bytes in pageBytes) {
-      final img = pw.MemoryImage(bytes);
-      doc.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          margin: pw.EdgeInsets.zero,
-          build: (_) => pw.FullPage(
-            ignoreMargins: true,
-            child: pw.Image(img, fit: pw.BoxFit.fill),
-          ),
-        ),
-      );
-    }
-    return doc.save();
+    return pdf;
   }
 
   static String fileName(Patient patient) {
@@ -379,6 +365,7 @@ class PatientPdfGenerator {
         statusColIndex: row.statusColIndex,
         statusValue: row.statusValue,
       );
+      await w.pacer.breathe();
     }
     _drawTableBorder(w.canvas, tableTopY, w.y, tableW);
   }
@@ -1009,6 +996,14 @@ class PatientReportBrand {
   final List<String>? contactPhones;
   final String? logoSource;
 
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'subtitle': subtitle,
+    'supportPhone': supportPhone,
+    'contactPhones': contactPhones,
+    'logoSource': logoSource,
+  };
+
   String get orgName => _clean(name) ?? PatientPdfGenerator._orgName;
 
   String get orgSub => _clean(subtitle) ?? PatientPdfGenerator._orgSub;
@@ -1045,7 +1040,8 @@ class PatientReportBrand {
 class _PageWriter {
   final ui.Image? _logo;
   final PatientReportBrand _brand;
-  final List<Uint8List> _pages = [];
+  final List<ui.Picture> _pages = [];
+  final pacer = FramePacer();
 
   late ui.PictureRecorder _recorder;
   late Canvas _canvas;
@@ -1063,46 +1059,25 @@ class _PageWriter {
   /// Initialise page 1.
   Future<void> start() => newPage();
 
-  /// Flush the current page to [_pages] and begin a new blank page.
+  /// Add the current page to [_pages] and begin a new blank page.
   Future<void> newPage() async {
-    if (_pageIndex > 0) await _flush();
+    if (_pageIndex > 0) _endPage();
+    await pacer.breathe();
     _pageIndex++;
     _recorder = ui.PictureRecorder();
-    _canvas = Canvas(
-      _recorder,
-      Rect.fromLTWH(
-        0,
-        0,
-        PatientPdfGenerator._rasterW.toDouble(),
-        PatientPdfGenerator._rasterH.toDouble(),
-      ),
-    );
-    _canvas.drawColor(Colors.white, BlendMode.src);
-    _canvas.scale(
-      PatientPdfGenerator._rasterScale,
-      PatientPdfGenerator._rasterScale,
-    );
+    _canvas = Canvas(_recorder);
     PatientPdfGenerator._paintPageHeader(_canvas, _logo, _pageIndex, _brand);
     y = PatientPdfGenerator._contentStart;
   }
 
-  /// Rasterise the current page and collect it.
-  Future<void> _flush() async {
+  void _endPage() {
     PatientPdfGenerator._paintPageFooter(_canvas, _brand);
-    final picture = _recorder.endRecording();
-    final img = await picture.toImage(
-      PatientPdfGenerator._rasterW,
-      PatientPdfGenerator._rasterH,
-    );
-    final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-    img.dispose();
-    picture.dispose();
-    _pages.add(bytes!.buffer.asUint8List());
+    _pages.add(_recorder.endRecording());
   }
 
-  /// Flush the last page and return all page byte arrays.
-  Future<List<Uint8List>> finish() async {
-    await _flush();
+  /// End the last page and return all pages.
+  List<ui.Picture> finish() {
+    _endPage();
     return _pages;
   }
 }

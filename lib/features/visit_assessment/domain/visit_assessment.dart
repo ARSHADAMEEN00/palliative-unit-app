@@ -250,6 +250,9 @@ class ExamFinding {
   final String value;
   final String notes;
   final List<String> images;
+
+  /// Photos the server holds but left out of a light response.
+  final int omittedImages;
   final Map<String, String> extraValues;
 
   const ExamFinding({
@@ -257,8 +260,11 @@ class ExamFinding {
     this.value = '',
     this.notes = '',
     this.images = const [],
+    this.omittedImages = 0,
     this.extraValues = const {},
   });
+
+  int get imageCount => images.length + omittedImages;
 
   factory ExamFinding.fromJson(dynamic json) {
     if (json is String) {
@@ -275,6 +281,7 @@ class ExamFinding {
       images: (json['images'] as List<dynamic>? ?? const [])
           .map((item) => item.toString())
           .toList(),
+      omittedImages: _toInt(json['imageCount']) ?? 0,
       extraValues: json['extraValues'] is Map
           ? {
               for (final entry in (json['extraValues'] as Map).entries)
@@ -289,6 +296,7 @@ class ExamFinding {
     'value': value,
     'notes': notes,
     'images': images,
+    if (omittedImages > 0) 'imageCount': omittedImages,
     'extraValues': extraValues,
   };
 
@@ -304,6 +312,7 @@ class ExamFinding {
       value: value ?? this.value,
       notes: notes ?? this.notes,
       images: images ?? this.images,
+      omittedImages: omittedImages,
       extraValues: extraValues ?? this.extraValues,
     );
   }
@@ -343,7 +352,7 @@ ExamFinding _draftDefaultExamFinding(String key, dynamic json) {
   if (finding.status != 'not_assessed' ||
       finding.value.trim().isNotEmpty ||
       finding.notes.trim().isNotEmpty ||
-      finding.images.isNotEmpty ||
+      finding.imageCount > 0 ||
       finding.extraValues.values.any((value) => value.trim().isNotEmpty)) {
     return finding;
   }
@@ -443,6 +452,9 @@ class VisitAssessment {
   final String nurseName;
   final String? nurseId;
   final String signatureUrl;
+
+  /// The server holds a signature but left it out of a light response.
+  final bool omittedSignature;
   final bool confirmed;
   final String status;
   final bool isComplete;
@@ -479,6 +491,7 @@ class VisitAssessment {
     this.nurseName = '',
     this.nurseId,
     this.signatureUrl = '',
+    this.omittedSignature = false,
     this.confirmed = false,
     this.status = 'draft',
     this.isComplete = false,
@@ -486,6 +499,12 @@ class VisitAssessment {
     this.updatedAt,
     this.submittedAt,
   }) : physicalExam = physicalExam ?? emptyPhysicalExam();
+
+  /// True when a light response left out photos or a signature. Such a copy is
+  /// for viewing: saving it would erase them on the server.
+  bool get hasOmittedMedia =>
+      omittedSignature ||
+      physicalExam.values.any((finding) => finding.omittedImages > 0);
 
   factory VisitAssessment.fromJson(Map<String, dynamic> json) {
     final examJson = json['physicalExam'] is Map<String, dynamic>
@@ -554,6 +573,7 @@ class VisitAssessment {
       nurseName: json['nurseName']?.toString() ?? '',
       nurseId: _idValue(json['nurseId']),
       signatureUrl: json['signatureUrl']?.toString() ?? '',
+      omittedSignature: json['hasSignature'] == true,
       confirmed: json['confirmed'] == true,
       status: status,
       isComplete: json['isComplete'] == true,
@@ -594,6 +614,7 @@ class VisitAssessment {
     'nurseName': nurseName,
     'nurseId': nurseId,
     'signatureUrl': signatureUrl,
+    if (omittedSignature) 'hasSignature': true,
     'confirmed': confirmed,
     'status': status,
     'isComplete': isComplete,
@@ -670,6 +691,7 @@ class VisitAssessment {
       nurseName: nurseName ?? this.nurseName,
       nurseId: nurseId ?? this.nurseId,
       signatureUrl: signatureUrl ?? this.signatureUrl,
+      omittedSignature: omittedSignature,
       confirmed: confirmed ?? this.confirmed,
       status: status ?? this.status,
       isComplete: isComplete ?? this.isComplete,

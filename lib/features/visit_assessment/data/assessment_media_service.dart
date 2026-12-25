@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as image_lib;
 import 'package:image_picker/image_picker.dart';
 
@@ -16,15 +16,19 @@ class AssessmentMediaService {
       maxWidth: 1800,
     );
     if (file == null) return null;
-    return compressToDataUrl(await file.readAsBytes());
+    return compute(compressToDataUrl, await file.readAsBytes());
   }
 
   static Future<String?> recoverLostImage() async {
     final response = await _picker.retrieveLostData();
     if (response.isEmpty || response.files?.isEmpty != false) return null;
-    return compressToDataUrl(await response.files!.first.readAsBytes());
+    return compute(
+      compressToDataUrl,
+      await response.files!.first.readAsBytes(),
+    );
   }
 
+  /// Slow for camera photos: run it through [compute], never on the UI thread.
   static String compressToDataUrl(Uint8List bytes) {
     final decoded = image_lib.decodeImage(bytes);
     if (decoded == null) {

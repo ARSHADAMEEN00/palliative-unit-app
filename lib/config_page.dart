@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:intl/intl.dart';
@@ -6772,6 +6774,12 @@ class _MasterListSettingsPageState extends State<_MasterListSettingsPage> {
     final filtered = items
         .where((item) => item.toLowerCase().contains(_filter.toLowerCase()))
         .toList();
+    // One height for the add field and its button, so the two always line up.
+    // 36 at the default text size, taller when the phone uses larger text.
+    final addRowHeight = math.max(
+      36.0,
+      MediaQuery.textScalerOf(context).scale(14) + 22,
+    );
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -6799,34 +6807,38 @@ class _MasterListSettingsPageState extends State<_MasterListSettingsPage> {
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _addController,
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: widget.hintText,
-                      hintStyle: const TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 13,
+                  child: SizedBox(
+                    height: addRowHeight,
+                    child: TextField(
+                      controller: _addController,
+                      style: const TextStyle(fontSize: 14),
+                      textAlignVertical: TextAlignVertical.center,
+                      decoration: InputDecoration(
+                        hintText: widget.hintText,
+                        hintStyle: const TextStyle(
+                          color: AppColors.textMuted,
+                          fontSize: 13,
+                        ),
+                        // Not dense: a dense outline shrinks to its text
+                        // instead of filling the row.
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                        ),
                       ),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
-                      ),
+                      onSubmitted: (_) async {
+                        if (_addController.text.trim().isNotEmpty) {
+                          widget.configState._addItem(
+                            widget.listName,
+                            _addController,
+                          );
+                          await widget.configState._saveConfig();
+                          if (mounted) setState(() {});
+                        }
+                      },
                     ),
-                    onSubmitted: (_) async {
-                      if (_addController.text.trim().isNotEmpty) {
-                        widget.configState._addItem(
-                          widget.listName,
-                          _addController,
-                        );
-                        await widget.configState._saveConfig();
-                        if (mounted) setState(() {});
-                      }
-                    },
                   ),
                 ),
+                const SizedBox(width: AppSpacing.xs),
                 FilledButton.tonalIcon(
                   onPressed: () async {
                     if (_addController.text.trim().isNotEmpty) {
@@ -6839,9 +6851,15 @@ class _MasterListSettingsPageState extends State<_MasterListSettingsPage> {
                     }
                   },
                   style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                    minimumSize: Size(0, addRowHeight),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     backgroundColor: AppColors.primaryLight,
                     foregroundColor: AppColors.primary,
+                    textStyle: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   icon: const Icon(Icons.add, size: 16),
                   label: const Text('Add'),
@@ -6851,36 +6869,23 @@ class _MasterListSettingsPageState extends State<_MasterListSettingsPage> {
           ),
           const SizedBox(height: AppSpacing.md),
           if (items.length > 5) ...[
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surface1,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: AppColors.border.withValues(alpha: 0.5),
+            TextField(
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(
+                hintText: 'Filter items...',
+                hintStyle: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                prefixIcon: Icon(
+                  Icons.search,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
                 ),
               ),
-              child: TextField(
-                style: const TextStyle(fontSize: 13),
-                decoration: const InputDecoration(
-                  hintText: 'Filter items...',
-                  hintStyle: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textMuted,
-                  ),
-                  prefixIcon: Icon(
-                    Icons.search,
-                    size: 18,
-                    color: AppColors.textMuted,
-                  ),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                ),
-                onChanged: (val) => setState(() => _filter = val.trim()),
-              ),
+              onChanged: (val) => setState(() => _filter = val.trim()),
             ),
             const SizedBox(height: AppSpacing.sm),
           ],

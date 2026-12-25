@@ -501,6 +501,20 @@ class _VisitAssessmentListScreenState extends State<VisitAssessmentListScreen> {
       return;
     }
 
+    // The history has no photos, so editing needs the copy initialize() loads.
+    if (editController.assessment.hasOmittedMedia) {
+      if (!usesCurrentController) editController.dispose();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not load the photos of this assessment. '
+            'Check your connection and try again.',
+          ),
+        ),
+      );
+      return;
+    }
+
     await _openDraftFlow(context, editController, allowVisitDateChange: false);
     if (!usesCurrentController) {
       editController.dispose();

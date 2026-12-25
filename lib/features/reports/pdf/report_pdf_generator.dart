@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
@@ -7,6 +8,18 @@ import 'package:oruma_app/features/reports/models/report_models.dart';
 import 'package:oruma_app/features/reports/presentation/report_config.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+
+typedef _ReportPdf = ({
+  ReportDefinition definition,
+  ReportResult report,
+  ReportFilters filters,
+  String unitName,
+  String unitLocation,
+  String generatedBy,
+  Uint8List? logo,
+  ByteData malayalamRegular,
+  ByteData malayalamBold,
+});
 
 class ReportPdfGenerator {
   const ReportPdfGenerator._();
@@ -20,16 +33,38 @@ class ReportPdfGenerator {
     required String generatedBy,
     String? logoSource,
   }) async {
-    final malayalamRegular = pw.Font.ttf(
-      await rootBundle.load('assets/fonts/NotoSansMalayalam-Regular.ttf'),
-    );
-    final malayalamBold = pw.Font.ttf(
-      await rootBundle.load('assets/fonts/NotoSansMalayalam-Bold.ttf'),
-    );
+    return compute(_build, (
+      definition: definition,
+      report: report,
+      filters: filters,
+      unitName: unitName,
+      unitLocation: unitLocation,
+      generatedBy: generatedBy,
+      logo: await _loadLogo(logoSource),
+      malayalamRegular: await rootBundle.load(
+        'assets/fonts/NotoSansMalayalam-Regular.ttf',
+      ),
+      malayalamBold: await rootBundle.load(
+        'assets/fonts/NotoSansMalayalam-Bold.ttf',
+      ),
+    ));
+  }
+
+  /// Lays out the whole report, so it runs in the background.
+  static Future<Uint8List> _build(_ReportPdf data) {
+    final _ReportPdf(
+      :definition,
+      :report,
+      :filters,
+      :unitName,
+      :unitLocation,
+      :generatedBy,
+    ) = data;
+    final malayalamRegular = pw.Font.ttf(data.malayalamRegular);
+    final malayalamBold = pw.Font.ttf(data.malayalamBold);
     final regular = pw.Font.helvetica();
     final bold = pw.Font.helveticaBold();
-    final logoBytes = await _loadLogo(logoSource);
-    final logo = logoBytes == null ? null : pw.MemoryImage(logoBytes);
+    final logo = data.logo == null ? null : pw.MemoryImage(data.logo!);
     final document = pw.Document(
       theme: pw.ThemeData.withFont(
         base: regular,

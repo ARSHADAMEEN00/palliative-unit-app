@@ -9,9 +9,10 @@ class VisitAssessmentService {
     String? patientId,
     String? homeVisitId,
     bool latest = false,
+    bool light = false,
   }) async {
     final query = <String, String>{
-      if (latest) 'view': 'latest',
+      if (latest) 'view': 'latest' else if (light) 'view': 'light',
       if (patientId?.isNotEmpty == true) 'patientId': patientId!,
       if (homeVisitId?.isNotEmpty == true) 'homeVisitId': homeVisitId!,
     };
@@ -30,7 +31,16 @@ class VisitAssessmentService {
     throw Exception(result.error ?? 'Failed to fetch visit assessments');
   }
 
+  /// Saving replaces the whole examination, so an assessment loaded without its
+  /// photos would erase them on the server.
+  static void _requireMedia(VisitAssessment assessment) {
+    if (assessment.hasOmittedMedia) {
+      throw StateError('Load the full assessment before saving');
+    }
+  }
+
   static Future<VisitAssessment> saveDraft(VisitAssessment assessment) async {
+    _requireMedia(assessment);
     final endpoint = assessment.id == null
         ? ApiConfig.v2VisitAssessmentsEndpoint
         : '${ApiConfig.v2VisitAssessmentsEndpoint}/${assessment.id}';
@@ -53,6 +63,7 @@ class VisitAssessmentService {
     if (assessment.id == null) {
       throw StateError('Save the draft before submitting');
     }
+    _requireMedia(assessment);
     final result = await ApiService.post<Map<String, dynamic>>(
       '${ApiConfig.v2VisitAssessmentsEndpoint}/${assessment.id}/submit',
       body: assessment.toJson(),

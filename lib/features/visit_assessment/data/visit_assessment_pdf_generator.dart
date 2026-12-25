@@ -1,24 +1,20 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
 import 'package:oruma_app/features/visit_assessment/domain/visit_assessment.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
+import 'package:oruma_app/screens/pdf_screen.dart';
+import 'package:oruma_app/services/pdf_jobs.dart';
+import 'package:oruma_app/services/raster_pdf.dart';
 
 class VisitAssessmentPdfGenerator {
   const VisitAssessmentPdfGenerator._();
 
   // Render at 225 DPI: clear enough for print while keeping generation fast
   // and avoiding the memory spikes caused by the former 600 DPI pages.
-  static const double _pageWidth = 1240;
-  static const double _pageHeight = 1754;
   static const double _rasterScale = 1.5;
-  static int get _rasterWidth => (_pageWidth * _rasterScale).round();
-  static int get _rasterHeight => (_pageHeight * _rasterScale).round();
   static const String _fontFamily = 'NotoSansMalayalam';
   static const List<String> _fontFallbacks = <String>['Roboto', 'Arial'];
   static const Color _blue = Color(0xFF083F88);
@@ -219,48 +215,29 @@ class VisitAssessmentPdfGenerator {
     'not_assessed': 'Not Assessed',
   };
 
-  /// Generates and shares/downloads the assessment PDF directly.
+  /// Makes the assessment PDF in the background and shows its progress.
   static Future<void> download(
     BuildContext context,
     VisitAssessment assessment,
-  ) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.clearSnackBars();
-    messenger?.showSnackBar(
-      const SnackBar(
-        content: Row(
-          children: [
-            SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.white,
-              ),
-            ),
-            SizedBox(width: 12),
-            Text('Generating Assessment PDF...'),
-          ],
-        ),
-        duration: Duration(seconds: 2),
-      ),
+  ) {
+    final job = PdfJobs.start(
+      id: 'assessment:${assessment.id ?? assessment.homeVisitId}',
+      content: jsonEncode({
+        ...assessment.toJson(),
+        'signatureUrl': '',
+        'physicalExam': {
+          for (final entry in assessment.physicalExam.entries)
+            entry.key: {
+              ...entry.value.toJson(),
+              'images': entry.value.imageCount,
+            },
+        },
+      }),
+      title: 'Visit assessment – ${assessment.patientName}',
+      fileName: fileName(assessment),
+      work: (onProgress) => generate(assessment, onProgress: onProgress),
     );
-
-    try {
-      final bytes = await generate(assessment);
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: fileName(assessment),
-      );
-    } catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not create PDF: $error'),
-          ),
-        );
-      }
-    }
+    return showPdf(context, job);
   }
 
   /// Downloads assessment PDF directly.
@@ -398,34 +375,25 @@ class VisitAssessmentPdfGenerator {
   static Future<Uint8List> generate(
     VisitAssessment assessment, {
     bool isMalayalam = false,
+    ValueChanged<double>? onProgress,
   }) async {
-    final pageOne = await _renderPage(
-      (canvas) => _paintPageOne(canvas, assessment, isMalayalam: isMalayalam),
-    );
-    final pageTwo = await _renderPage(
-      (canvas) => _paintPageTwo(canvas, assessment, isMalayalam: isMalayalam),
-    );
-
-    final document = pw.Document(
-      compress: false,
-      version: PdfVersion.pdf_1_4,
-      title: 'Palliative visit assessment',
-      creator: 'Palliative App',
-    );
-    for (final pageBytes in [pageOne, pageTwo]) {
-      final image = pw.MemoryImage(pageBytes);
-      document.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          margin: pw.EdgeInsets.zero,
-          build: (_) => pw.FullPage(
-            ignoreMargins: true,
-            child: pw.Image(image, fit: pw.BoxFit.fill),
-          ),
-        ),
-      );
+    final pacer = FramePacer();
+    final pages = <ui.Picture>[];
+    for (final sections in [_pageOne, _pageTwo]) {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      for (final paint in sections) {
+        paint(canvas, assessment, isMalayalam: isMalayalam);
+        await pacer.breathe();
+      }
+      pages.add(recorder.endRecording());
     }
-    return document.save();
+    return RasterPdf.build(
+      pages,
+      scale: _rasterScale,
+      title: 'Palliative visit assessment',
+      onProgress: onProgress,
+    );
   }
 
   static String fileName(
@@ -443,34 +411,22 @@ class VisitAssessmentPdfGenerator {
     return 'visit_assessment_${name}_$date$suffix.pdf';
   }
 
-  static Future<Uint8List> _renderPage(
-    void Function(Canvas canvas) painter,
-  ) async {
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(
-      recorder,
-      Rect.fromLTWH(0, 0, _rasterWidth.toDouble(), _rasterHeight.toDouble()),
-    );
-    canvas.drawColor(Colors.white, BlendMode.src);
-    canvas.scale(_rasterScale, _rasterScale);
-    painter(canvas);
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(_rasterWidth, _rasterHeight);
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    image.dispose();
-    picture.dispose();
-    final raster = img.Image.fromBytes(
-      width: _rasterWidth,
-      height: _rasterHeight,
-      bytes: byteData!.buffer,
-      bytesOffset: byteData.offsetInBytes,
-      rowStride: _rasterWidth * 4,
-      order: img.ChannelOrder.rgba,
-    );
-    return img.encodeJpg(raster, quality: 90, chroma: img.JpegChroma.yuv444);
-  }
+  static const _pageOne = [
+    _paintVisitHeader,
+    _paintPrimaryFunctions,
+    _paintHeadToFoot,
+  ];
 
-  static void _paintPageOne(
+  static const _pageTwo = [
+    _paintPageTwoFrame,
+    _paintVitals,
+    _paintMedicines,
+    _paintClinicalNotes,
+    _paintPlan,
+    _paintSignatureArea,
+  ];
+
+  static void _paintVisitHeader(
     Canvas canvas,
     VisitAssessment assessment, {
     required bool isMalayalam,
@@ -604,24 +560,40 @@ class VisitAssessmentPdfGenerator {
       lineHeight: 1.25,
     );
 
-    double y = 480;
+  }
+
+  static const double _primaryY = 480;
+  static const double _primaryRowHeight = 69;
+
+  static void _paintPrimaryFunctions(
+    Canvas canvas,
+    VisitAssessment assessment, {
+    required bool isMalayalam,
+  }) {
     _underlinedText(
       canvas,
       isMalayalam ? 'പ്രാഥമിക കാര്യങ്ങൾ' : 'Primary Functions',
-      Offset(140, y),
+      const Offset(140, _primaryY),
       size: 24,
       width: isMalayalam ? 230 : 210,
     );
-    y += 48;
-    y = _examRows(
+    _examRows(
       canvas,
       isMalayalam ? _primaryLabelsMalayalam : _primaryLabelsEnglish,
       assessment,
-      y,
-      rowHeight: 69,
+      _primaryY + 48,
+      rowHeight: _primaryRowHeight,
       isMalayalamValues: true,
     );
-    y += 10;
+  }
+
+  static void _paintHeadToFoot(
+    Canvas canvas,
+    VisitAssessment assessment, {
+    required bool isMalayalam,
+  }) {
+    var y =
+        _primaryY + 58 + _primaryRowHeight * _primaryLabelsEnglish.length;
     _text(
       canvas,
       isMalayalam ? 'ഹെഡ് ടു ഫൂട്ട് പരിശോധന' : 'Head to Foot Examination',
@@ -640,7 +612,7 @@ class VisitAssessmentPdfGenerator {
     );
   }
 
-  static double _examRows(
+  static void _examRows(
     Canvas canvas,
     Map<String, String> labels,
     VisitAssessment assessment,
@@ -674,10 +646,9 @@ class VisitAssessmentPdfGenerator {
       );
       y += rowHeight;
     }
-    return y;
   }
 
-  static void _paintPageTwo(
+  static void _paintPageTwoFrame(
     Canvas canvas,
     VisitAssessment assessment, {
     required bool isMalayalam,
@@ -690,12 +661,6 @@ class VisitAssessmentPdfGenerator {
       ),
       paint,
     );
-
-    _paintVitals(canvas, assessment, isMalayalam: isMalayalam);
-    _paintMedicines(canvas, assessment, isMalayalam: isMalayalam);
-    _paintClinicalNotes(canvas, assessment, isMalayalam: isMalayalam);
-    _paintPlan(canvas, assessment, isMalayalam: isMalayalam);
-    _paintSignatureArea(canvas, assessment, isMalayalam: isMalayalam);
   }
 
   static void _paintVitals(
@@ -1590,11 +1555,11 @@ class VisitAssessmentPdfGenerator {
       }
     }
     if (finding.notes.trim().isNotEmpty) pieces.add(finding.notes.trim());
-    if (finding.images.isNotEmpty) {
+    if (finding.imageCount > 0) {
       pieces.add(
         isMalayalam
-            ? '${finding.images.length} ചിത്രം'
-            : '${finding.images.length} image(s)',
+            ? '${finding.imageCount} ചിത്രം'
+            : '${finding.imageCount} image(s)',
       );
     }
     return pieces.join(' - ');

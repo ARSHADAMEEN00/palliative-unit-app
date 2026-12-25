@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:flutter/services.dart';
@@ -142,6 +143,36 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
     ).showSnackBar(SnackBar(content: Text('$label copied')));
   }
 
+  /// Slow for full-size screenshots, so it runs on a background isolate.
+  static Uint8List _compressProof(Uint8List raw) {
+    final decoded = image_lib.decodeImage(raw);
+    if (decoded == null) {
+      throw Exception('Select a valid PNG or JPEG screenshot.');
+    }
+
+    final largestSide = decoded.width > decoded.height
+        ? decoded.width
+        : decoded.height;
+    final resized = largestSide > 1600
+        ? image_lib.copyResize(
+            decoded,
+            width: decoded.width >= decoded.height ? 1600 : null,
+            height: decoded.height > decoded.width ? 1600 : null,
+          )
+        : decoded;
+
+    var quality = 84;
+    var compressed = image_lib.encodeJpg(resized, quality: quality);
+    while (compressed.lengthInBytes > _maxProofBytes && quality > 34) {
+      quality -= 10;
+      compressed = image_lib.encodeJpg(resized, quality: quality);
+    }
+    if (compressed.lengthInBytes > _maxProofBytes) {
+      throw Exception('The screenshot is too large. Crop it and try again.');
+    }
+    return compressed;
+  }
+
   Future<void> _pickProof() async {
     setState(() => _error = null);
     try {
@@ -152,36 +183,10 @@ class _ManualPaymentScreenState extends State<ManualPaymentScreen> {
         maxHeight: 2200,
       );
       if (file == null) return;
-      final raw = await file.readAsBytes();
-      final decoded = image_lib.decodeImage(raw);
-      if (decoded == null) {
-        throw Exception('Select a valid PNG or JPEG screenshot.');
-      }
-
-      final largestSide = decoded.width > decoded.height
-          ? decoded.width
-          : decoded.height;
-      final resized = largestSide > 1600
-          ? image_lib.copyResize(
-              decoded,
-              width: decoded.width >= decoded.height ? 1600 : null,
-              height: decoded.height > decoded.width ? 1600 : null,
-            )
-          : decoded;
-
-      var quality = 84;
-      Uint8List compressed = Uint8List.fromList(
-        image_lib.encodeJpg(resized, quality: quality),
+      final compressed = await compute(
+        _compressProof,
+        await file.readAsBytes(),
       );
-      while (compressed.lengthInBytes > _maxProofBytes && quality > 34) {
-        quality -= 10;
-        compressed = Uint8List.fromList(
-          image_lib.encodeJpg(resized, quality: quality),
-        );
-      }
-      if (compressed.lengthInBytes > _maxProofBytes) {
-        throw Exception('The screenshot is too large. Crop it and try again.');
-      }
 
       if (!mounted) return;
       setState(() {

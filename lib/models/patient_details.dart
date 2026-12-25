@@ -33,6 +33,9 @@ class PatientDetails {
   final List<MedicineSupply> medicineSupplies;
   final List<SocialSupport> socialSupports;
 
+  /// The response these details were read from, to tell when they have changed.
+  final Map<String, dynamic>? source;
+
   const PatientDetails({
     required this.patient,
     this.creator,
@@ -41,6 +44,7 @@ class PatientDetails {
     this.visitAssessments = const [],
     this.medicineSupplies = const [],
     this.socialSupports = const [],
+    this.source,
   });
 
   factory PatientDetails.fromJson(Map<String, dynamic> json) {
@@ -70,6 +74,7 @@ class PatientDetails {
       socialSupports: (json['socialSupports'] as List<dynamic>? ?? const [])
           .map((item) => SocialSupport.fromJson(item as Map<String, dynamic>))
           .toList(),
+      source: json,
     );
   }
 }

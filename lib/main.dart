@@ -7,6 +7,7 @@ import 'package:oruma_app/homscreen.dart';
 import 'package:oruma_app/loginscreen.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/trial_ended_screen.dart';
+import 'package:oruma_app/widgets/keyboard_dismisser.dart';
 import 'package:oruma_app/widgets/palliative_upgrade_alert.dart';
 import 'package:oruma_app/widgets/slide_page_route.dart';
 import 'package:provider/provider.dart';
@@ -66,7 +67,9 @@ class MyApp extends StatelessWidget {
       title: 'Palliative App',
       themeMode: ThemeMode.light,
       builder: (context, child) {
-        final content = child ?? const SizedBox.shrink();
+        final content = KeyboardDismisser(
+          child: child ?? const SizedBox.shrink(),
+        );
         if (!kIsWeb) return content;
 
         // Keep the app centered and readable on wide web screens.

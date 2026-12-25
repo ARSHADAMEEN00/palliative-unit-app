@@ -6,6 +6,7 @@ import 'package:oruma_app/services/api_config.dart';
 import 'package:oruma_app/services/app_cache.dart';
 import 'package:oruma_app/services/credential_store.dart';
 import 'package:oruma_app/services/feature_permissions.dart';
+import 'package:oruma_app/services/pdf_jobs.dart';
 import 'package:oruma_app/services/ad_eligibility.dart';
 
 class PasswordChangeResult {
@@ -681,6 +682,7 @@ class AuthService with ChangeNotifier {
     AppCache.currentUnitId = null;
     // Clear all cached data so stale data cannot leak to another user session
     AppCache.clear();
+    PdfJobs.clear();
     await CredentialStore.clear();
     try {
       final prefs = await SharedPreferences.getInstance();

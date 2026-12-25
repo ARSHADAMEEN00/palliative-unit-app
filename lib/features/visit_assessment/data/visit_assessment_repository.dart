@@ -132,10 +132,13 @@ class VisitAssessmentRepository {
     await clearLocalDraftsForAssessment(assessment);
   }
 
+  /// Previous assessments without their photos. Editing one loads it in full
+  /// through [getRemoteForVisit].
   Future<List<VisitAssessment>> getHistory(String patientId) async {
     try {
       final remote = await VisitAssessmentService.getAssessments(
         patientId: patientId,
+        light: true,
       );
       final cached = await loadCachedHistory(patientId);
       final cachedDrafts = cached
@@ -195,8 +198,10 @@ class VisitAssessmentRepository {
     SharedPreferences prefs,
     String draftKey,
     VisitAssessment assessment,
-  ) {
-    return prefs.setString(
+  ) async {
+    // As a draft, a copy without its photos could replace the full assessment.
+    if (assessment.hasOmittedMedia) return;
+    await prefs.setString(
       '$_draftPrefix$draftKey',
       jsonEncode(assessment.toJson()),
     );

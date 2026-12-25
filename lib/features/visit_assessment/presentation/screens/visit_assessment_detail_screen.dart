@@ -532,7 +532,7 @@ class VisitAssessmentDetailScreen extends StatelessWidget {
       finding.status != 'not_assessed' ||
       finding.value.trim().isNotEmpty ||
       finding.notes.trim().isNotEmpty ||
-      finding.images.isNotEmpty ||
+      finding.imageCount > 0 ||
       finding.extraValues.values.any((value) => value.trim().isNotEmpty);
 
   String _findingValue(ExamFinding finding) {
@@ -543,7 +543,7 @@ class VisitAssessmentDetailScreen extends StatelessWidget {
       for (final value in finding.extraValues.values)
         if (value.trim().isNotEmpty) _labelFromToken(value),
       if (finding.notes.trim().isNotEmpty) finding.notes.trim(),
-      if (finding.images.isNotEmpty) '${finding.images.length} image(s)',
+      if (finding.imageCount > 0) '${finding.imageCount} image(s)',
     ];
     return values.isEmpty ? '—' : values.join(' • ');
   }

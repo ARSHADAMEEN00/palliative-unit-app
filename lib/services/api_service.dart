@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'api_config.dart';
 import 'credential_store.dart';
@@ -20,6 +20,24 @@ class ApiResult<T> {
 /// Provides common methods for GET, POST, PUT, and DELETE operations.
 class ApiService {
   static final http.Client _client = http.Client();
+
+  /// Responses larger than this are decoded on a background isolate.
+  static const int _backgroundDecodeThreshold = 50 * 1024;
+
+  /// Decode a JSON body without freezing the screen.
+  ///
+  /// Visit assessments embed their photos and signatures, so some responses
+  /// reach many megabytes. Decoding those on the UI thread stops animations and
+  /// taps until it finishes. Small bodies are cheaper to decode in place.
+  static Future<dynamic> _decodeBody(http.Response response) async {
+    if (response.bodyBytes.length < _backgroundDecodeThreshold) {
+      return json.decode(response.body);
+    }
+    return compute(_decodeJsonBytes, response.bodyBytes);
+  }
+
+  static dynamic _decodeJsonBytes(Uint8List bytes) =>
+      utf8.decoder.fuse(json.decoder).convert(bytes);
 
   /// Helper to get headers with Authorization token and Unit ID
   static Future<Map<String, String>> _getHeaders() async {
@@ -60,7 +78,7 @@ class ApiService {
           .timeout(ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic jsonData = json.decode(response.body);
+        final dynamic jsonData = await _decodeBody(response);
         final T? data = fromJson != null ? fromJson(jsonData) : jsonData as T?;
         return ApiResult(data: data, statusCode: response.statusCode);
       } else {
@@ -86,7 +104,7 @@ class ApiService {
           .timeout(timeout ?? ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic jsonData = json.decode(response.body);
+        final dynamic jsonData = await _decodeBody(response);
         final T? data = fromJson != null ? fromJson(jsonData) : jsonData as T?;
         return ApiResult(data: data, statusCode: response.statusCode);
       } else {
@@ -111,7 +129,7 @@ class ApiService {
           .timeout(ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic jsonData = json.decode(response.body);
+        final dynamic jsonData = await _decodeBody(response);
         final T? data = fromJson != null ? fromJson(jsonData) : jsonData as T?;
         return ApiResult(data: data, statusCode: response.statusCode);
       } else {
@@ -136,7 +154,7 @@ class ApiService {
           .timeout(ApiConfig.timeout);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic jsonData = json.decode(response.body);
+        final dynamic jsonData = await _decodeBody(response);
         final T? data = fromJson != null ? fromJson(jsonData) : jsonData as T?;
         return ApiResult(data: data, statusCode: response.statusCode);
       } else {

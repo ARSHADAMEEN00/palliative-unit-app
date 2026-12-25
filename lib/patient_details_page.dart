@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:oruma_app/shared/widgets/app_feedback.dart';
 import 'package:intl/intl.dart';
@@ -11,17 +13,18 @@ import 'package:oruma_app/models/patient.dart';
 import 'package:oruma_app/models/patient_details.dart';
 import 'package:oruma_app/models/social_support.dart';
 import 'package:oruma_app/pt_registration.dart';
+import 'package:oruma_app/screens/pdf_screen.dart';
 import 'package:oruma_app/services/auth_service.dart';
 import 'package:oruma_app/services/patient_details_service.dart';
 import 'package:oruma_app/services/patient_service.dart';
 import 'package:oruma_app/services/patient_pdf_generator.dart';
+import 'package:oruma_app/services/pdf_jobs.dart';
 import 'package:oruma_app/shared/widgets/app_widgets.dart';
 import 'package:oruma_app/widgets/deceased_icon.dart';
 import 'package:oruma_app/features/visit_assessment/data/visit_assessment_pdf_generator.dart';
 import 'package:oruma_app/widgets/module_theme.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:printing/printing.dart';
 import 'package:oruma_app/models/ward.dart';
 import 'package:oruma_app/patient_transfer_form_page.dart';
 import 'package:oruma_app/services/ward_service.dart';
@@ -52,12 +55,15 @@ class PatientDetailsPage extends StatefulWidget {
 }
 
 class _PatientDetailsPageState extends State<PatientDetailsPage> {
+  /// Scroll distance over which the title swaps to the compact patient summary.
+  static const double _summaryCollapseDistance = 72;
+
+  final ScrollController _scrollController = ScrollController();
   late Patient _currentPatient;
   late PatientDetails _details;
 
   bool _detailsLoading = true;
   bool _isMutating = false;
-  bool _isPdfGenerating = false;
   String? _detailsError;
   List<PatientWardHistoryEntry> _wardHistory = const [];
   bool _wardHistoryLoading = false;
@@ -70,6 +76,12 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
     _details = PatientDetails(patient: widget.patient);
     _loadDetails();
     _loadWardHistory();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadWardHistory() async {
@@ -433,8 +445,21 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
         body: Stack(
           children: [
             NestedScrollView(
+              controller: _scrollController,
               headerSliverBuilder: (context, innerBoxIsScrolled) => [
-                _buildCollapsibleAppBar(auth, canShowMenu),
+                _buildPinnedAppBar(auth, canShowMenu),
+                // Sized by its content, so the tabs always sit right below it.
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.xxs,
+                      AppSpacing.md,
+                      AppSpacing.xs,
+                    ),
+                    child: _buildPatientSummary(),
+                  ),
+                ),
                 if (_detailsLoading)
                   const SliverToBoxAdapter(
                     child: LinearProgressIndicator(
@@ -494,16 +519,11 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
     };
   }
 
-  SliverAppBar _buildCollapsibleAppBar(AuthService auth, bool canShowMenu) {
+  SliverAppBar _buildPinnedAppBar(AuthService auth, bool canShowMenu) {
     final topPadding = MediaQuery.paddingOf(context).top;
-    final collapsedHeight = topPadding + kToolbarHeight;
-    final expandedHeight = collapsedHeight + 118.0;
 
     return SliverAppBar(
       pinned: true,
-      stretch: true,
-      expandedHeight: expandedHeight,
-      collapsedHeight: collapsedHeight,
       toolbarHeight: kToolbarHeight,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -522,13 +542,16 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
         ),
       ),
       actions: _buildHeaderActions(auth, canShowMenu),
-      flexibleSpace: LayoutBuilder(
-        builder: (context, constraints) {
-          final availableRange = expandedHeight - collapsedHeight;
-          final expandedProgress =
-              ((constraints.maxHeight - collapsedHeight) / availableRange)
-                  .clamp(0.0, 1.0);
-          final compactProgress = (1 - expandedProgress * 1.8).clamp(0.0, 1.0);
+      flexibleSpace: AnimatedBuilder(
+        animation: _scrollController,
+        builder: (context, _) {
+          final offset = _scrollController.hasClients
+              ? _scrollController.offset
+              : 0.0;
+          final progress = (offset / _summaryCollapseDistance).clamp(0.0, 1.0);
+          // The title is gone before the summary appears, so they never overlap.
+          final titleOpacity = (1 - progress * 2).clamp(0.0, 1.0);
+          final summaryOpacity = (progress * 2 - 1).clamp(0.0, 1.0);
 
           return Stack(
             fit: StackFit.expand,
@@ -542,7 +565,7 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                 right: 110,
                 child: IgnorePointer(
                   child: Opacity(
-                    opacity: expandedProgress,
+                    opacity: titleOpacity,
                     child: Text(
                       'Patient Details',
                       textAlign: TextAlign.center,
@@ -554,24 +577,13 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
                 ),
               ),
               Positioned(
-                top: collapsedHeight + 4,
-                left: AppSpacing.md,
-                right: AppSpacing.md,
-                child: IgnorePointer(
-                  child: Opacity(
-                    opacity: expandedProgress,
-                    child: _buildPatientSummary(),
-                  ),
-                ),
-              ),
-              Positioned(
                 top: topPadding + 7,
                 left: 56,
                 right: _headerActionWidth(auth, canShowMenu),
                 height: 46,
                 child: IgnorePointer(
                   child: Opacity(
-                    opacity: compactProgress,
+                    opacity: summaryOpacity,
                     child: _buildCompactPatientSummary(),
                   ),
                 ),
@@ -595,32 +607,20 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
       if (auth.canAccessPatientPdf)
         Padding(
           padding: EdgeInsets.only(right: actionGap),
-          child: _isPdfGenerating
-              ? Padding(
-                  padding: EdgeInsets.all(isSmall ? 8 : 12),
-                  child: SizedBox(
-                    width: isSmall ? 18 : 20,
-                    height: isSmall ? 18 : 20,
-                    child: CircularProgressIndicator(
-                      color: AppColors.primary,
-                      strokeWidth: 2.5,
-                    ),
-                  ),
-                )
-              : IconButton(
-                  tooltip: 'Download patient report (PDF)',
-                  onPressed: _isMutating ? null : _downloadPatientPdf,
-                  constraints: BoxConstraints.tightFor(
-                    width: btnSize,
-                    height: btnSize,
-                  ),
-                  padding: EdgeInsets.zero,
-                  style: IconButton.styleFrom(
-                    backgroundColor: AppColors.surface1,
-                    foregroundColor: AppColors.primary,
-                  ),
-                  icon: Icon(Icons.picture_as_pdf_outlined, size: iconSize),
-                ),
+          child: IconButton(
+            tooltip: 'Download patient report (PDF)',
+            onPressed: _isMutating ? null : _downloadPatientPdf,
+            constraints: BoxConstraints.tightFor(
+              width: btnSize,
+              height: btnSize,
+            ),
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.surface1,
+              foregroundColor: AppColors.primary,
+            ),
+            icon: Icon(Icons.picture_as_pdf_outlined, size: iconSize),
+          ),
         ),
       if (auth.canEdit)
         Padding(
@@ -2013,7 +2013,6 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
   }
 
   Future<void> _downloadPatientPdf() async {
-    if (_isPdfGenerating) return;
     final auth = context.read<AuthService>();
     if (!auth.canAccessPatientPdf) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2023,31 +2022,29 @@ class _PatientDetailsPageState extends State<PatientDetailsPage> {
       );
       return;
     }
-    setState(() => _isPdfGenerating = true);
-    try {
-      final bytes = await PatientPdfGenerator.generate(
-        _details,
-        brand: PatientReportBrand(
-          name: auth.unitName,
-          subtitle: auth.unitLocation,
-          supportPhone: auth.unitSupportPhone,
-          contactPhones: auth.unitContactPhones,
-          logoSource: auth.unitLogo ?? auth.unitAppIcon,
-        ),
-      );
-      if (!mounted) return;
-      await Printing.sharePdf(
-        bytes: bytes,
-        filename: PatientPdfGenerator.fileName(_currentPatient),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not create PDF: $error')));
-    } finally {
-      if (mounted) setState(() => _isPdfGenerating = false);
-    }
+    final details = _details;
+    final brand = PatientReportBrand(
+      name: auth.unitName,
+      subtitle: auth.unitLocation,
+      supportPhone: auth.unitSupportPhone,
+      contactPhones: auth.unitContactPhones,
+      logoSource: auth.unitLogo ?? auth.unitAppIcon,
+    );
+    final job = PdfJobs.start(
+      id: 'patient:${details.patient.id}',
+      content: jsonEncode([
+        details.source ?? identityHashCode(details),
+        brand,
+      ]),
+      title: 'Patient report – ${details.patient.name}',
+      fileName: PatientPdfGenerator.fileName(details.patient),
+      work: (onProgress) => PatientPdfGenerator.generate(
+        details,
+        brand: brand,
+        onProgress: onProgress,
+      ),
+    );
+    await showPdf(context, job);
   }
 
   Future<void> _createAssessmentPdf(
